@@ -65,3 +65,41 @@ async function aliases(
   return [...new Set(out)].sort((a, b) => a.localeCompare(b));
 }
 module.exports = { aliases };
+
+async function hostDetails(hosts) {
+  const result = {};
+  let cursor = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(hosts.length, 4) }, async () => {
+      while (cursor < hosts.length) {
+        const host = hosts[cursor++];
+        result[host] = await new Promise((resolve) => {
+          require("node:child_process").execFile(
+            "ssh",
+            ["-G", "--", host],
+            { windowsHide: true, timeout: 10000, maxBuffer: 1024 * 1024 },
+            (error, stdout) => {
+              if (error) {
+                resolve({});
+                return;
+              }
+              const entries = stdout.split(/\r?\n/).map((line) => {
+                const index = line.indexOf(" ");
+                return [line.slice(0, index), line.slice(index + 1)];
+              });
+              resolve(
+                Object.fromEntries(
+                  entries.filter(([key]) =>
+                    ["hostname", "user", "port"].includes(key),
+                  ),
+                ),
+              );
+            },
+          );
+        });
+      }
+    }),
+  );
+  return result;
+}
+module.exports.hostDetails = hostDetails;

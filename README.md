@@ -100,4 +100,24 @@ The remote directory picker uses its own temporary persistent session and keeps 
 See [COMPATIBILITY.md](COMPATIBILITY.md) for platform prerequisites and validation limits.
 
 
-History uses the native tree view. Click a connection to open and compare. Each connection offers a Check icon and an ellipsis menu for key setup, editing, renaming and deletion; context menus remain available. Files present on both sides have a Diff icon and can be clicked to open a diff.
+History uses the native tree view. Click a connection to open and compare. Each connection offers an ellipsis menu for checks, key setup, editing, renaming and deletion; context menus remain available. Files open diffs only through the Diff icon or context menu, not by clicking the row.
+
+
+A scrollable Quick Pick lists the exact sync plan in directory-tree order, with full source paths and destination paths shown when inspecting an item. Search filters the preview only; Confirm entire plan applies to all planned items. Clicking a file row only inspects it. Escape or Cancel aborts before copying.
+
+
+The connection-history toolbar only shows New (+). The duplicate New list row and built-in Collapse All action are removed; empty history explains how to create a connection. Directory row activation expands the directory; file row activation does not open a diff.
+
+
+SSH target choices show alias, effective hostname, user and port from ssh -G. Sync previews show both full paths. Directory actions toggle expansion. Native header-button hover behavior is controlled by the editor setting workbench.view.alwaysShowHeaderActions; set it to false to hide header actions until hover (affects all views).
+
+
+Toolbar and row actions remain hidden during extension initialization. Once all commands and views are registered, normal scene-specific actions become available. This behavior does not change global header-hover settings.
+
+Confirm in the preview starts synchronization directly, with no second dialog. Native directory click behavior follows workbench.tree.expandMode; use singleClick for single-click expand/collapse. This editor-wide setting is not modified by the extension.
+
+
+Status text badges (=, !, L, R) have been replaced by fixed-size colored SVG actions: checkmark, warning triangle, directional arrows and conflict cross. Status actions and Diff share the native row action bar; visibility on hover/focus follows the editor. Status descriptions remain visible.
+
+
+Diff is also available for local-only and remote-only files. The missing side is represented by an empty temporary snapshot and marked in the tab title; viewing does not create the missing file or synchronize it. Directories and file/directory conflicts do not offer Diff.

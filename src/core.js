@@ -92,3 +92,25 @@ function planSync(source, target, ignored) {
   });
 }
 module.exports.planSync = planSync;
+
+function orderTreePaths(paths, entries) {
+  return [...paths].sort((left, right) => {
+    const a = left.split("/"),
+      b = right.split("/");
+    for (let i = 0; i < Math.min(a.length, b.length); i++) {
+      if (a[i] === b[i]) continue;
+      const ad = entries[a.slice(0, i + 1).join("/")]?.type === "dir";
+      const bd = entries[b.slice(0, i + 1).join("/")]?.type === "dir";
+      return (
+        Number(bd) - Number(ad) ||
+        a[i].localeCompare(b[i], undefined, {
+          numeric: true,
+          sensitivity: "base",
+        }) ||
+        a[i].localeCompare(b[i])
+      );
+    }
+    return a.length - b.length;
+  });
+}
+module.exports.orderTreePaths = orderTreePaths;

@@ -30,5 +30,10 @@
   "sfs.setupKey": "SSH Sync: 配置 SSH 免密登录",
   "sfs.setupKey.short": "配置 SSH 免密登录",
   "sfs.connectionActions": "SSH 连接操作",
-  "sfs.showConnections": "SSH Sync: 打开连接管理页"
+  "sfs.showConnections": "SSH Sync: 打开连接管理页",
+  "sfs.status.same": "相同",
+  "sfs.status.different": "不同",
+  "sfs.status.localOnly": "仅本地",
+  "sfs.status.remoteOnly": "仅远端",
+  "sfs.status.conflict": "类型冲突"
 }

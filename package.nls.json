@@ -30,5 +30,10 @@
   "sfs.setupKey": "SSH Sync: Set Up SSH Key Login",
   "sfs.setupKey.short": "Set Up SSH Key Login",
   "sfs.connectionActions": "SSH Connection Actions",
-  "sfs.showConnections": "SSH Sync: Open Connection Manager"
+  "sfs.showConnections": "SSH Sync: Open Connection Manager",
+  "sfs.status.same": "Identical",
+  "sfs.status.different": "Different",
+  "sfs.status.localOnly": "Local only",
+  "sfs.status.remoteOnly": "Remote only",
+  "sfs.status.conflict": "Type conflict"
 }

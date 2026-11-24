@@ -5,6 +5,8 @@ const vscode = require("vscode"),
   os = require("node:os"),
   { excluded, status, scan, summarize, planSync } = require("./core");
 async function activate(ctx) {
+  await vscode.commands.executeCommand("setContext", "sfs.ready", false);
+  await vscode.commands.executeCommand("setContext", "sfs.active", false);
   const output = vscode.window.createOutputChannel("SSH Folder Sync");
   ctx.subscriptions.push(output);
   output.appendLine(
@@ -69,7 +71,9 @@ async function activate(ctx) {
   function header() {
     view.message = cfg
       ? undefined
-      : t("Connection history · Extension host: {0}", os.hostname());
+      : history.length
+        ? t("Connection history · Extension host: {0}", os.hostname())
+        : t("Use the + button in the view toolbar to create a new connection.");
     void vscode.commands.executeCommand("setContext", "sfs.active", !!cfg);
     changed.fire();
   }
@@ -81,6 +85,7 @@ async function activate(ctx) {
   }
   ctx.subscriptions.push({ dispose: releaseSession });
   async function open(record) {
+    expandedDirectories.clear();
     releaseSession();
     cfg = record;
     ign = [...(record.excluded || [])];
@@ -111,7 +116,6 @@ async function activate(ctx) {
           style = styles[s];
         if (style)
           return {
-            badge: style[0],
             tooltip: t(s),
             color: new vscode.ThemeColor(style[1]),
             propagate: false,
@@ -119,6 +123,7 @@ async function activate(ctx) {
       },
     }),
   );
+  const expandedDirectories = new Set();
   const provider = {
     onDidChangeTreeData: changed.event,
     getTreeItem(p) {
@@ -158,19 +163,27 @@ async function activate(ctx) {
       const a = local[p],
         b = remote[p],
         dir = (a || b).type === "dir";
-      const item = new vscode.TreeItem(path.posix.basename(p), dir ? 1 : 0);
+      const item = new vscode.TreeItem(
+        path.posix.basename(p),
+        dir ? (expandedDirectories.has(p) ? 2 : 1) : 0,
+      );
       item.id = p;
       item.description = translate(states[p]);
-      item.contextValue =
-        local[p]?.type === "file" && remote[p]?.type === "file"
-          ? "sfs.comparableFile"
-          : "sfs.syncItem";
-      if (item.contextValue === "sfs.comparableFile")
-        item.command = {
-          command: "sfs.diff",
-          title: t("Show Diff"),
-          arguments: [p],
-        };
+      item.contextValue = require("./diff-files").canCompare(
+        local[p],
+        remote[p],
+      )
+        ? "sfs.comparableFile"
+        : "sfs.syncItem";
+
+      const stateCode = {
+        Identical: "same",
+        Different: "different",
+        "Local only": "localOnly",
+        "Remote only": "remoteOnly",
+        "Type conflict": "conflict",
+      }[states[p]];
+      if (stateCode) item.contextValue += "." + stateCode;
       item.resourceUri = vscode.Uri.from({
         scheme: "ssh-folder-sync",
         path: "/" + p,
@@ -185,14 +198,19 @@ async function activate(ctx) {
       );
       return item;
     },
+    getParent(p) {
+      if (!cfg || p === "__sfs_local__" || p === "__sfs_remote__")
+        return undefined;
+      const parent = path.posix.dirname(p);
+      return parent === "." ? undefined : parent;
+    },
     getChildren(parent) {
       if (!cfg)
         return parent
           ? []
           : [...history]
               .sort((a, b) => (b.lastUsed || 0) - (a.lastUsed || 0))
-              .map((record) => record.id)
-              .concat("__new__");
+              .map((record) => record.id);
       if (parent === "__sfs_local__" || parent === "__sfs_remote__") return [];
       const children = [
         ...new Set([...Object.keys(local), ...Object.keys(remote)]),
@@ -220,9 +238,15 @@ async function activate(ctx) {
   const view = vscode.window.createTreeView("sshFolderSync", {
     treeDataProvider: provider,
     manageCheckboxStateManually: true,
-    showCollapseAll: true,
+    showCollapseAll: false,
   });
   ctx.subscriptions.push(view, changed);
+  ctx.subscriptions.push(
+    view.onDidExpandElement((event) => expandedDirectories.add(event.element)),
+    view.onDidCollapseElement((event) =>
+      expandedDirectories.delete(event.element),
+    ),
+  );
   ctx.subscriptions.push(
     vscode.commands.registerCommand("sfs.showConnections", () => {
       if (busy) {
@@ -366,7 +390,10 @@ async function activate(ctx) {
     await refresh();
     const source = up ? local : remote,
       target = up ? remote : local;
-    const selected = planSync(source, target, ignored);
+    const selected = require("./core").orderTreePaths(
+      planSync(source, target, ignored),
+      { ...remote, ...local },
+    );
     if (!selected.length) {
       void vscode.window.showInformationMessage(t("Nothing to sync"));
       return;
@@ -386,29 +413,31 @@ async function activate(ctx) {
     );
     const sourceLabel = up ? localEndpoint : remoteEndpoint,
       targetLabel = up ? remoteEndpoint : localEndpoint;
-    const detail =
-      t(
-        "FROM\n{0}\n\nTO\n{1}\n\nExisting destination files will be overwritten. No files will be deleted.",
+    const previewItems = selected.map((p) => ({
+      path: p,
+      type: source[p].type,
+      exists: !!target[p],
+      sourcePath: up
+        ? path.join(cfg.local, p)
+        : remotePathApi(cfg.remote).join(cfg.remote, p),
+      targetPath: up
+        ? remotePathApi(cfg.remote).join(cfg.remote, p)
+        : path.join(cfg.local, p),
+    }));
+    const approved = await require("./sync-preview").previewSyncPlan(
+      vscode,
+      previewItems,
+      {
+        direction: up ? t("Local → Remote") : t("Remote → Local"),
         sourceLabel,
         targetLabel,
-      ) +
-      (vscode.env.remoteName
-        ? "\n\n" +
-          t(
-            "Remote workspace: {0}. The “local” side is on extension host {1}, which may differ from your desktop computer.",
-            vscode.env.remoteName,
-            executionHost,
-          )
-        : "");
-    const yes = await vscode.window.showWarningMessage(
-      t("Copy {0} differing items?", selected.length),
-      { modal: true, detail },
-      t("Start sync"),
+      },
+      t,
+      operation?.token,
     );
-    if (!yes) return;
-    for (const p of selected.sort(
-      (a, b) => a.split("/").length - b.split("/").length,
-    )) {
+    if (!approved) return;
+    check();
+    for (const p of selected) {
       check();
       report(p);
       const s = source[p];
@@ -631,9 +660,19 @@ async function activate(ctx) {
     const folder = [vscode.Uri.file(localPath)];
 
     const hosts = await require("./ssh-config").aliases();
+    const hostDetails = await require("./ssh-config").hostDetails(hosts);
     const chosen = await vscode.window.showQuickPick(
       [
-        ...hosts.map((host) => ({ label: host, host })),
+        ...hosts.map((host) => ({
+          label: host,
+          host,
+          description: hostDetails[host]?.hostname || host,
+          detail: t(
+            "User: {0} · Port: {1}",
+            hostDetails[host]?.user || "—",
+            hostDetails[host]?.port || "—",
+          ),
+        })),
         { label: t("Enter SSH Host manually…"), manual: true },
       ],
       { placeHolder: t("Choose a Host from ~/.ssh/config") },
@@ -755,11 +794,12 @@ async function activate(ctx) {
     ) {
       history = history.filter((x) => x.id !== id);
       await persist();
-      changed.fire();
+      header();
     }
   });
   let closeRequested = false;
   function close() {
+    expandedDirectories.clear();
     releaseSession();
     cfg = undefined;
     ign = [];
@@ -805,12 +845,16 @@ async function activate(ctx) {
       if (!record) return;
       const action = await vscode.window.showQuickPick(
         [
+          { label: t("Check SSH Connection"), command: "sfs.diagnose" },
           { label: t("Set Up SSH Key Login"), command: "sfs.setupKey" },
           { label: t("Edit"), command: "sfs.edit" },
           { label: t("Rename"), command: "sfs.rename" },
           { label: t("Delete"), command: "sfs.delete" },
         ],
-        { title: record.name, placeHolder: record.host },
+        {
+          title: record.name + " · " + record.host,
+          placeHolder: t("Choose an action for this connection"),
+        },
       );
       if (action) await vscode.commands.executeCommand(action.command, id);
     }),
@@ -824,28 +868,69 @@ async function activate(ctx) {
     const record = await guideRecord(id);
     if (record) await require("./ssh-guide").setup(vscode, record, output, t);
   });
+  ctx.subscriptions.push(
+    vscode.commands.registerCommand("sfs.status.same", (p) => {
+      if (states[p])
+        void vscode.window.showInformationMessage(t(states[p]) + ": " + p);
+    }),
+  );
+  ctx.subscriptions.push(
+    vscode.commands.registerCommand("sfs.status.different", (p) => {
+      if (states[p])
+        void vscode.window.showInformationMessage(t(states[p]) + ": " + p);
+    }),
+  );
+  ctx.subscriptions.push(
+    vscode.commands.registerCommand("sfs.status.localOnly", (p) => {
+      if (states[p])
+        void vscode.window.showInformationMessage(t(states[p]) + ": " + p);
+    }),
+  );
+  ctx.subscriptions.push(
+    vscode.commands.registerCommand("sfs.status.remoteOnly", (p) => {
+      if (states[p])
+        void vscode.window.showInformationMessage(t(states[p]) + ": " + p);
+    }),
+  );
+  ctx.subscriptions.push(
+    vscode.commands.registerCommand("sfs.status.conflict", (p) => {
+      if (states[p])
+        void vscode.window.showInformationMessage(t(states[p]) + ": " + p);
+    }),
+  );
   command("refresh", refresh);
   command("upload", () => sync(true));
   command("download", () => sync(false));
   command("diff", async (p) => {
-    if (!p || local[p]?.type !== "file" || remote[p]?.type !== "file")
-      throw Error(t("Select a file that exists on both sides"));
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "sfs-"));
-    const file = path.join(dir, path.basename(p));
-    await fs.writeFile(
-      file,
-      Buffer.from(await rpc("read", { path: p }), "base64"),
+    if (!p) throw Error(t("Select a file to view"));
+    const prepared = await require("./diff-files").prepareDiff(
+      p,
+      local[p],
+      remote[p],
+      {
+        localPath: safeLocal,
+        readRemote: async (relative) =>
+          Buffer.from(await rpc("read", { path: relative }), "base64"),
+      },
     );
     ctx.subscriptions.push({
-      dispose: () =>
-        fs.rm(dir, { recursive: true, force: true }).catch(() => {}),
+      dispose: () => prepared.dispose().catch(() => {}),
     });
+    const title =
+      p +
+      ": " +
+      (!local[p]
+        ? t("Local (missing) ↔ Remote")
+        : !remote[p]
+          ? t("Local ↔ Remote (missing)")
+          : t("Local ↔ Remote snapshot"));
     await vscode.commands.executeCommand(
       "vscode.diff",
-      vscode.Uri.file(await safeLocal(p)),
-      vscode.Uri.file(file),
-      `${p}: ${t("Local ↔ Remote snapshot")}`,
+      vscode.Uri.file(prepared.left),
+      vscode.Uri.file(prepared.right),
+      title,
     );
   });
+  await vscode.commands.executeCommand("setContext", "sfs.ready", true);
 }
 exports.activate = activate;

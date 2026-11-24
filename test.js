@@ -180,7 +180,7 @@ test("历史列表渲染使用翻译函数且不受局部变量遮蔽", () => {
     vm = require("node:vm");
   const code = fs.readFileSync(require.resolve("./src/extension"), "utf8");
   const start = code.indexOf("getTreeItem(p) {") + "getTreeItem(p)".length;
-  const end = code.indexOf("getChildren(parent)", start);
+  const end = code.indexOf("getParent(p)", start);
   class TreeItem {
     constructor(label) {
       this.label = label;
@@ -677,5 +677,107 @@ test("SSH startup EOF reports remote stderr and sends no operation before readin
     assert.equal(writes, 1);
   } finally {
     session.dispose();
+  }
+});
+
+test("Sync preview inspects rows without confirming and confirms the full plan", async () => {
+  const { previewSyncPlan } = require("./src/sync-preview");
+  const handlers = {};
+  let disposed = 0;
+  const picker = {
+    selectedItems: [],
+    onDidHide(fn) {
+      handlers.hide = fn;
+    },
+    onDidAccept(fn) {
+      handlers.accept = fn;
+    },
+    show() {},
+    dispose() {
+      disposed++;
+    },
+  };
+  const vscode = {
+    window: { createQuickPick: () => picker },
+    QuickPickItemKind: { Separator: -1 },
+  };
+  const plan = [
+    { path: "file", type: "file", exists: true, targetPath: "/to/file" },
+    { path: "empty", type: "dir", exists: false, targetPath: "/to/empty" },
+  ];
+  let completed = false;
+  const result = previewSyncPlan(
+    vscode,
+    plan,
+    { direction: "Local → Remote", sourceLabel: "/from", targetLabel: "/to" },
+    (s, ...args) => s.replace(/\{(\d+)\}/g, (_, i) => args[i]),
+  );
+  result.then(() => (completed = true));
+  picker.selectedItems = [
+    picker.items.find((item) => item.action === "inspect"),
+  ];
+  handlers.accept();
+  await Promise.resolve();
+  assert.equal(completed, false);
+  assert.equal(disposed, 0);
+  picker.value = "no matching file";
+  picker.selectedItems = [picker.items[0]];
+  handlers.accept();
+  assert.equal(await result, true);
+  assert.match(picker.items[0].label, /2 items/);
+  assert.equal(picker.items[0].alwaysShow, true);
+});
+
+test("Sync plan ordering matches directory-first natural tree traversal", () => {
+  const { orderTreePaths } = require("./src/core");
+  const entries = {
+    z: { type: "dir" },
+    "z/file10": { type: "file" },
+    "z/file2": { type: "file" },
+    a: { type: "file" },
+    b: { type: "dir" },
+    "b/x": { type: "file" },
+  };
+  assert.deepEqual(
+    orderTreePaths(["a", "z/file10", "b/x", "z/file2", "z", "b"], entries),
+    ["b", "b/x", "z", "z/file2", "z/file10", "a"],
+  );
+});
+
+test("Single-sided diffs use empty snapshots without reading missing endpoints", async () => {
+  const { canCompare, prepareDiff } = require("./src/diff-files"),
+    fs = require("node:fs/promises");
+  assert.ok(canCompare({ type: "file" }, undefined));
+  assert.ok(canCompare(undefined, { type: "file" }));
+  assert.ok(!canCompare({ type: "dir" }, { type: "file" }));
+  assert.ok(!canCompare(undefined, undefined));
+  const left = await prepareDiff("file.txt", { type: "file" }, undefined, {
+    localPath: async () => "/existing/file.txt",
+    readRemote: async () => {
+      throw Error("Unexpected remote read");
+    },
+  });
+  try {
+    assert.equal(left.left, "/existing/file.txt");
+    assert.equal(await fs.readFile(left.right, "utf8"), "");
+  } finally {
+    await left.dispose();
+  }
+  const right = await prepareDiff(
+    "file.txt",
+    undefined,
+    { type: "file" },
+    {
+      localPath: async () => {
+        throw Error("Unexpected local access");
+      },
+      readRemote: async () => Buffer.from("remote content"),
+    },
+  );
+  try {
+    assert.equal(await fs.readFile(right.left, "utf8"), "");
+    assert.equal(await fs.readFile(right.right, "utf8"), "remote content");
+  } finally {
+    await right.dispose();
   }
 });

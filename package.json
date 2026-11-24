@@ -2,7 +2,7 @@
   "name": "ssh-folder-sync",
   "displayName": "SSH Folder Sync",
   "description": "%description%",
-  "version": "0.8.0",
+  "version": "0.8.7",
   "publisher": "Sware",
   "engines": {
     "vscode": "^1.85.0"
@@ -41,7 +41,10 @@
         "command": "sfs.diff",
         "title": "%sfs.diff%",
         "shortTitle": "%sfs.diff.short%",
-        "icon": "$(diff)"
+        "icon": {
+          "light": "resources/diff-light.svg",
+          "dark": "resources/diff-dark.svg"
+        }
       },
       {
         "command": "sfs.open",
@@ -84,11 +87,39 @@
       {
         "command": "sfs.connectionActions",
         "title": "%sfs.connectionActions%",
-        "icon": "$(ellipsis)"
+        "icon": {
+          "light": "resources/more-light.svg",
+          "dark": "resources/more-dark.svg"
+        }
       },
       {
         "command": "sfs.showConnections",
         "title": "%sfs.showConnections%"
+      },
+      {
+        "command": "sfs.status.same",
+        "title": "%sfs.status.same%",
+        "icon": "resources/status-same.svg"
+      },
+      {
+        "command": "sfs.status.different",
+        "title": "%sfs.status.different%",
+        "icon": "resources/status-different.svg"
+      },
+      {
+        "command": "sfs.status.localOnly",
+        "title": "%sfs.status.localOnly%",
+        "icon": "resources/status-localOnly.svg"
+      },
+      {
+        "command": "sfs.status.remoteOnly",
+        "title": "%sfs.status.remoteOnly%",
+        "icon": "resources/status-remoteOnly.svg"
+      },
+      {
+        "command": "sfs.status.conflict",
+        "title": "%sfs.status.conflict%",
+        "icon": "resources/status-conflict.svg"
       }
     ],
     "views": {
@@ -103,71 +134,113 @@
       "view/title": [
         {
           "command": "sfs.configure",
-          "when": "view == sshFolderSync",
+          "when": "sfs.ready && (view == sshFolderSync)",
           "group": "navigation@1"
         },
         {
           "command": "sfs.refresh",
-          "when": "view == sshFolderSync && sfs.active",
+          "when": "sfs.ready && (view == sshFolderSync && sfs.active)",
           "group": "navigation@2"
         },
         {
           "command": "sfs.upload",
-          "when": "view == sshFolderSync && sfs.active",
+          "when": "sfs.ready && (view == sshFolderSync && sfs.active)",
           "group": "navigation@3"
         },
         {
           "command": "sfs.download",
-          "when": "view == sshFolderSync && sfs.active",
+          "when": "sfs.ready && (view == sshFolderSync && sfs.active)",
           "group": "navigation@4"
         },
         {
           "command": "sfs.close",
-          "when": "view == sshFolderSync && sfs.active",
+          "when": "sfs.ready && (view == sshFolderSync && sfs.active)",
           "group": "navigation@5"
         }
       ],
       "view/item/context": [
         {
           "command": "sfs.diff",
-          "when": "view == sshFolderSync && viewItem == sfs.comparableFile"
+          "when": "sfs.ready && (view == sshFolderSync && viewItem =~ /^sfs\\.comparableFile\\./)"
         },
         {
           "command": "sfs.edit",
-          "when": "view == sshFolderSync && viewItem == sfs.history"
+          "when": "sfs.ready && (view == sshFolderSync && viewItem == sfs.history)"
         },
         {
           "command": "sfs.rename",
-          "when": "view == sshFolderSync && viewItem == sfs.history"
+          "when": "sfs.ready && (view == sshFolderSync && viewItem == sfs.history)"
         },
         {
           "command": "sfs.delete",
-          "when": "view == sshFolderSync && viewItem == sfs.history"
+          "when": "sfs.ready && (view == sshFolderSync && viewItem == sfs.history)"
         },
         {
           "command": "sfs.diagnose",
-          "when": "view == sshFolderSync && viewItem == sfs.history",
+          "when": "sfs.ready && (view == sshFolderSync && viewItem == sfs.history)",
           "group": "ssh"
         },
         {
           "command": "sfs.setupKey",
-          "when": "view == sshFolderSync && viewItem == sfs.history",
+          "when": "sfs.ready && (view == sshFolderSync && viewItem == sfs.history)",
           "group": "ssh"
         },
         {
           "command": "sfs.connectionActions",
-          "when": "view == sshFolderSync && viewItem == sfs.history",
-          "group": "inline@3"
+          "when": "sfs.ready && (view == sshFolderSync && viewItem == sfs.history)",
+          "group": "inline@1"
         },
         {
           "command": "sfs.diff",
-          "when": "view == sshFolderSync && viewItem == sfs.comparableFile",
+          "when": "sfs.ready && (view == sshFolderSync && viewItem =~ /^sfs\\.comparableFile\\./)",
           "group": "inline@1"
         },
         {
-          "command": "sfs.diagnose",
-          "when": "view == sshFolderSync && viewItem == sfs.history",
-          "group": "inline@1"
+          "command": "sfs.status.same",
+          "when": "sfs.ready && view == sshFolderSync && viewItem =~ /\\.same$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "sfs.status.different",
+          "when": "sfs.ready && view == sshFolderSync && viewItem =~ /\\.different$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "sfs.status.localOnly",
+          "when": "sfs.ready && view == sshFolderSync && viewItem =~ /\\.localOnly$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "sfs.status.remoteOnly",
+          "when": "sfs.ready && view == sshFolderSync && viewItem =~ /\\.remoteOnly$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "sfs.status.conflict",
+          "when": "sfs.ready && view == sshFolderSync && viewItem =~ /\\.conflict$/",
+          "group": "inline@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "sfs.status.same",
+          "when": "false"
+        },
+        {
+          "command": "sfs.status.different",
+          "when": "false"
+        },
+        {
+          "command": "sfs.status.localOnly",
+          "when": "false"
+        },
+        {
+          "command": "sfs.status.remoteOnly",
+          "when": "false"
+        },
+        {
+          "command": "sfs.status.conflict",
+          "when": "false"
         }
       ]
     },
@@ -216,7 +289,7 @@
   },
   "scripts": {
     "test": "node --test test.js",
-    "check": "node --check src/extension.js && node --check src/core.js && node --check src/history.js && node --check src/i18n.js && node --check src/ssh-config.js && node --check src/remote-path.js && node --check src/ssh-guide.js && node --check src/browse-session.js && node --check src/directory-picker.js && node --check src/ssh-session.js",
+    "check": "node --check src/extension.js && node --check src/core.js && node --check src/history.js && node --check src/i18n.js && node --check src/ssh-config.js && node --check src/remote-path.js && node --check src/ssh-guide.js && node --check src/browse-session.js && node --check src/directory-picker.js && node --check src/ssh-session.js && node --check src/sync-preview.js && node --check src/diff-files.js",
     "package": "npx --yes @vscode/vsce package --no-dependencies",
     "format": "npx prettier --write \"src/*.js\" test.js package.json"
   },

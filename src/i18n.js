@@ -152,6 +152,45 @@ Object.assign(zh, {
   "Select a connection to see its details.": "选择连接查看详情。",
   Connections: "连接列表",
 });
+Object.assign(zh, {
+  "{0}: {1} files, {2} directories": "{0}：{1} 个文件，{2} 个目录",
+  "Search paths to inspect. Confirmation applies to the entire plan, not filtered results.":
+    "搜索路径查看，确认会同步全部计划，不是筛选后的结果。",
+  "Confirm entire plan ({0} items)": "确认全部同步计划（{0} 项）",
+  Cancel: "取消",
+  "From: {0}": "来源：{0}",
+  "To: {0}": "目标：{0}",
+  "Create directory": "创建目录",
+  "Overwrite file": "覆盖文件",
+  "New file": "新增文件",
+  "Target: {0}": "目标路径：{0}",
+  "Local → Remote": "本地 → 远端",
+  "Remote → Local": "远端 → 本地",
+});
+Object.assign(zh, {
+  "Use the + button in the view toolbar to create a new connection.":
+    "使用标题栏 + 号创建新的连接。",
+  "Expand directory": "展开目录",
+});
+Object.assign(zh, {
+  "User: {0} · Port: {1}": "用户：{0} · 端口：{1}",
+  "Choose an action for this connection": "选择要进行的操作",
+  "Source endpoint": "来源主机与目录",
+  "Destination endpoint": "目标主机与目录",
+  "Source: {0}\nDestination: {1}": "来源：{0}\n目标：{1}",
+});
+Object.assign(zh, {
+  "Sync entire plan now ({0} items)": "立即同步全部计划（{0} 项）",
+  "Confirm starts copying immediately and may overwrite destination files. Search only filters this preview.":
+    "确认后立即复制并可能覆盖目标文件，搜索仅筛选预览。",
+  "Source: {0}": "来源：{0}",
+  "Destination: {0}": "目标：{0}",
+});
+Object.assign(zh, {
+  "Select a file to view": "选择要查看的文件",
+  "Local (missing) ↔ Remote": "本地（不存在）↔ 远端",
+  "Local ↔ Remote (missing)": "本地 ↔ 远端（不存在）",
+});
 function translator(language) {
   return (text, ...args) => {
     const template = language.toLowerCase().startsWith("zh")

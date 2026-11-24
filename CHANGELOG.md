@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.8.7
+
+- Enable explicit Diff actions for files present on only one side, using an empty snapshot for the missing side.
+- Avoid remote reads for local-only previews and retain explicit-button-only diff opening.
+
+## 0.8.6
+
+- Replace variable-width textual status badges with fixed 16px colored inline SVG status icons.
+- Keep status text and file-decoration colors; align status and Diff actions in the native action bar.
+
+## 0.8.5
+
+- Show source paths in sync preview rows and destinations when inspecting them.
+- Execute the plan directly from preview confirmation, in directory-tree order.
+- Replace More/Diff glyphs with consistent centered SVG assets.
+- Remove conflicting directory toggle commands and follow native tree expansion settings.
+
+## 0.8.4
+
+- Hide toolbar and row actions until extension initialization and command registration complete.
+- Preserve scene-specific action visibility after initialization.
+
+## 0.8.3
+
+- Toggle directory expansion from row actions and synchronize twisty state.
+- Use centered vertical More icons and consistent inline action ordering.
+- Display SSH alias, effective host, username and port when selecting a target.
+- Clarify connection actions and show full source/destination paths in sync previews.
+
+## 0.8.2
+
+- Remove duplicate history creation rows and the built-in collapse action.
+- Move Check into each connection More menu.
+- Expand directories on row activation; open file diffs only through explicit actions.
+
+## 0.8.1
+
+- Preview the exact sync plan in a searchable, scrollable Quick Pick before final confirmation.
+- Distinguish new files, overwritten files and directory creation with destination paths.
+
 ## 0.8.0
 
 - Revert connection management to the native tree and remove the webview implementation.
