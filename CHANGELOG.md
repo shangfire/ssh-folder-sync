@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.8.17
+
+- Distinguish local and remote folder pickers by endpoint, host, and current path.
+- Use native icons and clearer prompts in the connection wizard, and order connection actions consistently across menus.
+- Return to the current folder when cancelling folder creation.
+- Validate passwordless SSH and remote Python before saving a connection. Accept direct SSH targets, save them in SSH config, and support online folder creation on both sides.
+
+## 0.8.13
+
+- Show scan progress only in progress notifications, removing duplicate comparison-view header messages.
+
+## 0.8.12
+
+- Add a transparent marketplace icon depicting two folders with bidirectional sync arrows.
+
+## 0.8.11
+
+- Show current full local/remote scan paths in progress notifications and view messages.
+- Stream throttled progress frames while remote hashing runs, including large-file blocks.
+- Refresh the SSH idle timeout on progress frames without completing the pending request.
+
+## 0.8.10
+
+- Finish connection configuration before launching the initial comparison as a separate visible, cancellable operation.
+- Display scan stages in the view and disable conflicting actions while work is active.
+- Keep synchronization explicit; opening a connection never copies files automatically.
+
+## 0.8.9
+
+- Add a folder button to manual remote path entry to switch back to browsing.
+- Preserve typed paths after browsing failures and offer retry from the remote home directory.
+
+## 0.8.8
+
+- Set an explicit home working directory for interactive SSH setup tasks, avoiding unresolved workspaceFolder defaults in empty windows.
+- Associate setup tasks with the current workspace folder when one exists.
+
 ## 0.8.7
 
 - Enable explicit Diff actions for files present on only one side, using an empty snapshot for the missing side.

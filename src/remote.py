@@ -29,6 +29,7 @@ def target(relative):
     return destination
 
 
+progress = globals().get('_sfs_progress', lambda value: None)
 operation = request['op']
 if operation == 'browse':
     drives = []
@@ -55,6 +56,7 @@ elif operation == 'scan':
                 continue
             if not (os.path.isfile(filename) or os.path.isdir(filename)):
                 continue
+            progress(os.path.relpath(filename, root).replace(os.sep, '/'))
             stat = os.stat(filename)
             relative = os.path.relpath(filename, root).replace(os.sep, '/')
             item = {
@@ -75,6 +77,7 @@ elif operation == 'scan':
                     with open(filename, 'rb') as stream:
                         for block in iter(lambda: stream.read(1048576), b''):
                             digest.update(block)
+                            progress(relative)
                     if signature(os.stat(filename)) != item['signature']:
                         raise Exception('File changed during comparison: ' + filename)
                     item['hash'] = digest.hexdigest()

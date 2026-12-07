@@ -103,3 +103,64 @@ async function hostDetails(hosts) {
   return result;
 }
 module.exports.hostDetails = hostDetails;
+
+function directTarget(value) {
+  const match = /^([A-Za-z0-9_.@$\\-]+)@([A-Za-z0-9_.:-]+)$/.exec(value);
+  if (!match) return;
+  const [, user, hostname] = match;
+  if (/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(hostname) ||
+      (hostname.includes(":") && require("node:net").isIPv6(hostname)))
+    return { user, hostname };
+}
+
+function validTarget(value) {
+  return typeof value === "string" &&
+    (/^[A-Za-z0-9_][A-Za-z0-9_.@-]*$/.test(value) || !!directTarget(value));
+}
+
+async function saveTarget(record) {
+  const direct = record.direct && directTarget(record.host);
+  if (!direct && !record.identity) return record.host;
+  const { randomUUID } = require("node:crypto");
+  const host = direct ? "sfs-" + randomUUID() : record.host;
+  const directory = path.join(os.homedir(), ".ssh");
+  const configPath = path.join(directory, "config");
+  const file = await fs.realpath(configPath).catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+    return configPath;
+  });
+  const lines = ["Host " + host];
+  if (direct) lines.push("    HostName " + direct.hostname, "    User " + direct.user);
+  if (record.identity) {
+    const identity = record.identity.replaceAll("\\", "/");
+    if (/["\r\n]/.test(identity)) throw Error("Unsupported SSH identity path");
+    lines.push('    IdentityFile "' + identity.replaceAll("%", "%%") + '"');
+  }
+  await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+  const readConfig = () => fs.readFile(file).catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+  });
+  const previous = await readConfig();
+  const staged = file + ".sfs-" + randomUUID();
+  try {
+    const prefix = Buffer.from(lines.join("\n") + "\n\nHost *\n");
+    await fs.writeFile(staged, Buffer.concat([prefix, previous || Buffer.alloc(0)]), {
+      flag: "wx",
+      mode: 0o600,
+    });
+    await require("./ssh-guide").verifyLogin({ host, configFile: staged });
+    const current = await readConfig();
+    if (!((!current && !previous) || (current && previous && current.equals(previous))))
+      throw Error("SSH config changed while the connection was being saved. Please retry.");
+    await fs.rename(staged, file);
+  } finally {
+    await fs.unlink(staged).catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+    });
+  }
+  return host;
+}
+
+module.exports.directTarget = directTarget;
+module.exports.validTarget = validTarget;
+module.exports.saveTarget = saveTarget;

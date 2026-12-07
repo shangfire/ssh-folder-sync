@@ -14,8 +14,8 @@ async function createBrowseSession(connection, token, spawnProcess) {
     spawnProcess,
   );
   return {
-    request(directory) {
-      return session.request({ directory });
+    request(directory, mkdir) {
+      return session.request({ directory, mkdir });
     },
     dispose: () => session.dispose(),
   };

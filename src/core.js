@@ -13,7 +13,13 @@ function status(a, b, mode) {
   return a.hash === b.hash ? "Identical" : "Different";
 }
 
-async function scan(root, mode, check = () => {}, cache = {}) {
+async function scan(
+  root,
+  mode,
+  check = () => {},
+  cache = {},
+  onProgress = () => {},
+) {
   const result = {};
   async function walk(rel) {
     check();
@@ -24,6 +30,7 @@ async function scan(root, mode, check = () => {}, cache = {}) {
       if (entry.isSymbolicLink()) continue;
       const p = rel ? rel + "/" + entry.name : entry.name,
         full = path.join(root, p);
+      onProgress(p);
       const stat = await fs.lstat(full, { bigint: true });
       if (!stat.isDirectory() && !stat.isFile()) continue;
       const item = {
@@ -49,6 +56,7 @@ async function scan(root, mode, check = () => {}, cache = {}) {
       for await (const block of require("node:fs").createReadStream(full)) {
         check();
         hash.update(block);
+        onProgress(p);
       }
       const after = await fs.lstat(full, { bigint: true });
       if (

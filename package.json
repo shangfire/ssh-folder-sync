@@ -2,7 +2,7 @@
   "name": "ssh-folder-sync",
   "displayName": "SSH Folder Sync",
   "description": "%description%",
-  "version": "0.8.7",
+  "version": "0.8.17",
   "publisher": "Sware",
   "engines": {
     "vscode": "^1.85.0"
@@ -17,25 +17,29 @@
         "command": "sfs.configure",
         "title": "%sfs.configure%",
         "shortTitle": "%sfs.configure.short%",
-        "icon": "$(add)"
+        "icon": "$(add)",
+        "enablement": "sfs.ready && !sfs.busy"
       },
       {
         "command": "sfs.refresh",
         "title": "%sfs.refresh%",
         "shortTitle": "%sfs.refresh.short%",
-        "icon": "$(refresh)"
+        "icon": "$(refresh)",
+        "enablement": "sfs.ready && !sfs.busy"
       },
       {
         "command": "sfs.upload",
         "title": "%sfs.upload%",
         "shortTitle": "%sfs.upload.short%",
-        "icon": "$(cloud-upload)"
+        "icon": "$(cloud-upload)",
+        "enablement": "sfs.ready && !sfs.busy"
       },
       {
         "command": "sfs.download",
         "title": "%sfs.download%",
         "shortTitle": "%sfs.download.short%",
-        "icon": "$(cloud-download)"
+        "icon": "$(cloud-download)",
+        "enablement": "sfs.ready && !sfs.busy"
       },
       {
         "command": "sfs.diff",
@@ -49,7 +53,8 @@
       {
         "command": "sfs.open",
         "title": "%sfs.open%",
-        "shortTitle": "%sfs.open.short%"
+        "shortTitle": "%sfs.open.short%",
+        "enablement": "sfs.ready && !sfs.busy"
       },
       {
         "command": "sfs.close",
@@ -60,29 +65,20 @@
       {
         "command": "sfs.edit",
         "title": "%sfs.edit%",
-        "shortTitle": "%sfs.edit.short%"
+        "shortTitle": "%sfs.edit.short%",
+        "enablement": "sfs.ready && !sfs.busy"
       },
       {
         "command": "sfs.rename",
         "title": "%sfs.rename%",
-        "shortTitle": "%sfs.rename.short%"
+        "shortTitle": "%sfs.rename.short%",
+        "enablement": "sfs.ready && !sfs.busy"
       },
       {
         "command": "sfs.delete",
         "title": "%sfs.delete%",
-        "shortTitle": "%sfs.delete.short%"
-      },
-      {
-        "command": "sfs.diagnose",
-        "title": "%sfs.diagnose%",
-        "shortTitle": "%sfs.diagnose.short%",
-        "icon": "$(pulse)"
-      },
-      {
-        "command": "sfs.setupKey",
-        "title": "%sfs.setupKey%",
-        "shortTitle": "%sfs.setupKey.short%",
-        "icon": "$(key)"
+        "shortTitle": "%sfs.delete.short%",
+        "enablement": "sfs.ready && !sfs.busy"
       },
       {
         "command": "sfs.connectionActions",
@@ -165,25 +161,18 @@
         },
         {
           "command": "sfs.edit",
-          "when": "sfs.ready && (view == sshFolderSync && viewItem == sfs.history)"
+          "when": "sfs.ready && (view == sshFolderSync && viewItem == sfs.history)",
+          "group": "connection@1"
         },
         {
           "command": "sfs.rename",
-          "when": "sfs.ready && (view == sshFolderSync && viewItem == sfs.history)"
+          "when": "sfs.ready && (view == sshFolderSync && viewItem == sfs.history)",
+          "group": "connection@2"
         },
         {
           "command": "sfs.delete",
-          "when": "sfs.ready && (view == sshFolderSync && viewItem == sfs.history)"
-        },
-        {
-          "command": "sfs.diagnose",
           "when": "sfs.ready && (view == sshFolderSync && viewItem == sfs.history)",
-          "group": "ssh"
-        },
-        {
-          "command": "sfs.setupKey",
-          "when": "sfs.ready && (view == sshFolderSync && viewItem == sfs.history)",
-          "group": "ssh"
+          "group": "connection@3"
         },
         {
           "command": "sfs.connectionActions",
@@ -322,5 +311,6 @@
   "homepage": "https://github.com/shangfire/ssh-folder-sync#readme",
   "bugs": {
     "url": "https://github.com/shangfire/ssh-folder-sync/issues"
-  }
+  },
+  "icon": "resources/icon.png"
 }

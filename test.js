@@ -124,6 +124,7 @@ test("无同步项时不等待通知关闭即可结束", async () => {
     local: {},
     remote: {},
     planSync: () => [],
+    require: (id) => (id === "./core" ? require("./src/core") : require(id)),
     t: (x) => x,
     vscode: {
       window: {
@@ -432,16 +433,19 @@ test("Remote directory navigation keeps one picker open and refreshes its items"
     show() {
       shown++;
     },
+    hide() {
+      listeners.hide();
+    },
     dispose() {
       disposed++;
     },
   };
   const paths = [];
   const session = {
-    async request(p) {
-      paths.push(p);
+    async request(p, name) {
+      paths.push(name ? [p, name] : p);
       return {
-        path: p === "~" ? "/home" : p,
+        path: name ? p + "/" + name : p === "~" ? "/home" : p,
         directories: p === "~" ? ["child"] : [],
         drives: [],
       };
@@ -454,12 +458,24 @@ test("Remote directory navigation keeps one picker open and refreshes its items"
           created++;
           return picker;
         },
+        createInputBox() {
+          return {
+            value: "new-directory",
+            onDidAccept(fn) { listeners.acceptName = fn; },
+            onDidChangeValue() {},
+            onDidHide(fn) { listeners.hideName = fn; },
+            hide() { listeners.hideName(); },
+            show() {},
+            dispose() {},
+          };
+        },
       },
     },
     session,
     "fixture",
     "~",
     (x) => x,
+    { create: true, endpoint: "Remote" },
   );
   await new Promise((resolve) => setImmediate(resolve));
   picker.selectedItems = [
@@ -467,16 +483,28 @@ test("Remote directory navigation keeps one picker open and refreshes its items"
   ];
   listeners.accept();
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(picker.title, "fixture:/home/child");
+  assert.equal(picker.title, "Remote · fixture · /home/child");
   assert.equal(created, 1);
   assert.equal(shown, 1);
   assert.equal(disposed, 0);
+  picker.selectedItems = [picker.items.find((item) => item.action === "mkdir")];
+  listeners.accept();
+  listeners.hideName();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(picker.title, "Remote · fixture · /home/child");
+  assert.equal(shown, 2);
   assert.deepEqual(paths, ["~", "/home/child"]);
+  picker.selectedItems = [picker.items.find((item) => item.action === "mkdir")];
+  listeners.accept();
+  listeners.acceptName();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(picker.title, "Remote · fixture · /home/child/new-directory");
+  assert.deepEqual(paths, ["~", "/home/child", ["/home/child", "new-directory"]]);
   picker.selectedItems = [
     picker.items.find((item) => item.action === "select"),
   ];
   listeners.accept();
-  assert.equal(await result, "/home/child");
+  assert.equal(await result, "/home/child/new-directory");
   assert.equal(disposed, 1);
 });
 
@@ -538,7 +566,12 @@ test("SSH setup terminal settles on task-only cancellation and early completion"
     const vscode = {
       Task: class {},
       TaskScope: { Global: 1 },
-      ProcessExecution: class {},
+      ProcessExecution: class {
+        constructor(program, args, options) {
+          assert.equal(options.cwd, require("node:os").homedir());
+          assert.ok(!options.cwd.includes("${workspaceFolder}"));
+        }
+      },
       TaskRevealKind: { Always: 1 },
       TaskPanelKind: { Dedicated: 1 },
       ProgressLocation: { Notification: 1 },
@@ -597,7 +630,12 @@ test("SSH setup terminal Cancel terminates the task without waiting for exit eve
     CancellationError,
     Task: class {},
     TaskScope: { Global: 1 },
-    ProcessExecution: class {},
+    ProcessExecution: class {
+      constructor(program, args, options) {
+        assert.equal(options.cwd, require("node:os").homedir());
+        assert.ok(!options.cwd.includes("${workspaceFolder}"));
+      }
+    },
     TaskRevealKind: { Always: 1 },
     TaskPanelKind: { Dedicated: 1 },
     ProgressLocation: { Notification: 1 },
@@ -779,5 +817,122 @@ test("Single-sided diffs use empty snapshots without reading missing endpoints",
     assert.equal(await fs.readFile(right.right, "utf8"), "remote content");
   } finally {
     await right.dispose();
+  }
+});
+
+test("Direct SSH targets support Windows domain and UPN accounts without accepting config directives", () => {
+  const { directTarget, validTarget } = require("./src/ssh-config");
+  assert.deepEqual(directTarget("DOMAIN\\user@192.168.1.102"), {
+    user: "DOMAIN\\user", hostname: "192.168.1.102",
+  });
+  assert.deepEqual(directTarget("user@example.org@workstation"), {
+    user: "user@example.org", hostname: "workstation",
+  });
+  assert.equal(directTarget("user@host\nProxyCommand command"), undefined);
+  assert.equal(directTarget("host"), undefined);
+  assert.equal(validTarget("existing-alias"), true);
+});
+
+test("Saving a direct SSH target verifies staged config before replacing the original", async (t) => {
+  const fs = require("node:fs/promises");
+  const os = require("node:os");
+  const path = require("node:path");
+  const guide = require("./src/ssh-guide");
+  const { saveTarget } = require("./src/ssh-config");
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "sfs-config-"));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  t.mock.method(os, "homedir", () => home);
+  const directory = path.join(home, ".ssh");
+  const file = path.join(directory, "config");
+  const original = "Host existing\n    HostName old.example\n";
+  await fs.mkdir(directory);
+  await fs.writeFile(file, original);
+  let rejectLogin = true;
+  t.mock.method(guide, "verifyLogin", async ({ host, configFile }) => {
+    assert.match(await fs.readFile(configFile, "utf8"), /^Host sfs-[\da-f-]+\n    HostName 192\.168\.1\.102\n    User demo\n/);
+    assert.equal(await fs.readFile(file, "utf8"), original);
+    assert.match(host, /^sfs-/);
+    if (rejectLogin) throw Error("Login failed");
+  });
+  const record = { host: "demo@192.168.1.102", direct: true };
+  await assert.rejects(saveTarget(record), /Login failed/);
+  assert.deepEqual(await fs.readdir(directory), ["config"]);
+  assert.equal(await fs.readFile(file, "utf8"), original);
+  rejectLogin = false;
+  const alias = await saveTarget(record);
+  const config = await fs.readFile(file, "utf8");
+  assert.ok(config.startsWith("Host " + alias + "\n"));
+  assert.ok(config.endsWith(original));
+});
+
+test("Local scan reports paths on both hash computation and cache hits", async () => {
+  const fs = require("node:fs/promises"),
+    os = require("node:os"),
+    path = require("node:path"),
+    { scan } = require("./src/core");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "sfs-progress-"));
+  try {
+    await fs.writeFile(path.join(root, "file.txt"), "content");
+    const paths = [];
+    const first = await scan(
+      root,
+      "md5",
+      () => {},
+      {},
+      (p) => paths.push(p),
+    );
+    assert.ok(paths.includes("file.txt"));
+    const cached = [];
+    await scan(
+      root,
+      "md5",
+      () => {},
+      first,
+      (p) => cached.push(p),
+    );
+    assert.ok(cached.includes("file.txt"));
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+test("SSH progress frames reach the callback without completing the pending request", async () => {
+  const { createJsonSession } = require("./src/ssh-session"),
+    { PassThrough, Writable } = require("node:stream"),
+    { EventEmitter } = require("node:events");
+  const session = await createJsonSession(
+    { host: "fixture" },
+    "pass",
+    undefined,
+    () => {
+      const child = new EventEmitter();
+      child.stdout = new PassThrough();
+      child.stderr = new PassThrough();
+      child.kill = () => child.emit("close", 0);
+      child.stdin = new Writable({
+        write(chunk, encoding, callback) {
+          if (!chunk.toString().startsWith("{"))
+            process.nextTick(() => child.stdout.write("__SFS_READY__\n"));
+          else
+            process.nextTick(() => {
+              child.stdout.write(
+                JSON.stringify({ progress: "folder/file.txt" }) + "\n",
+              );
+              child.stdout.write(
+                JSON.stringify({ result: { complete: true } }) + "\n",
+              );
+            });
+          callback();
+        },
+      });
+      return child;
+    },
+  );
+  try {
+    const seen = [];
+    const result = await session.request({ op: "scan" }, (p) => seen.push(p));
+    assert.deepEqual(seen, ["folder/file.txt"]);
+    assert.equal(result.complete, true);
+  } finally {
+    session.dispose();
   }
 });

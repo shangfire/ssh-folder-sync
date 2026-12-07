@@ -191,6 +191,46 @@ Object.assign(zh, {
   "Local (missing) ↔ Remote": "本地（不存在）↔ 远端",
   "Local ↔ Remote (missing)": "本地 ↔ 远端（不存在）",
 });
+Object.assign(zh, {
+  "Remote directory": "远端目录",
+  "Enter a path to save offline, or click the folder button to browse remotely.":
+    "输入路径可离线保存，也可点击右上方文件夹按钮切换到远端浏览。",
+  "Browse remote directories via SSH": "通过 SSH 浏览远端目录",
+  "Choose an SSH target from {0}": "选择从 {0} 发起连接的 SSH 目标",
+  "Enter SSH target manually…": "手动输入 SSH 目标…",
+  "SSH target (user@ip)": "SSH 目标（user@ip）",
+  "Enter an SSH target as user@ip": "请按 user@ip 格式输入 SSH 目标",
+  "SSH from {0} to {1} failed: {2}": "从 {0} 通过 SSH 连接到 {1} 失败：{2}",
+  "Verify SSH host fingerprint": "验证 SSH 主机指纹",
+  "Select and verify the remote Python 3 command": "选择并验证远端 Python 3 命令",
+  "Create directory here…": "在此新建目录…",
+  "New directory name": "新目录名称",
+  "Enter a single directory name": "请输入单个目录名",
+  "Retry": "重试",
+  "Connect to an SSH host": "连接到 SSH 主机",
+  "Connecting from {0}. Choose a saved Host or enter an SSH account and address.": "从 {0} 发起连接。请选择已保存的 Host，或手动输入 SSH 用户名和地址。",
+  "Enter the username on the target machine and its IP address as user@ip.": "输入目标机器上的用户名和 IP 地址，格式为 user@ip。",
+  "SSH could not sign in without a password. Set up key login to continue. You may need the target account password once.": "当前无法免密登录 SSH。请先配置密钥登录，配置过程中可能需要输入一次目标账户的密码。",
+  "Could not connect from {0} to {1}. Check the target address and SSH service, then retry.": "无法从 {0} 连接到 {1}。请检查目标地址及 SSH 服务，然后重试。",
+  "Open SSH Terminal": "打开 SSH 终端",
+  "Verify the SSH host fingerprint for {0}": "核对 {0} 的 SSH 主机指纹",
+  "Compare the fingerprint shown in the terminal with a trusted fingerprint for the target. If it matches, type yes and press Enter.": "在终端中核对目标机器的主机指纹。确认与可信指纹一致后，输入 yes 并按回车。",
+  "Choose the operating system of the machine you are connecting to.": "选择目标机器的操作系统。",
+  "Choose a key to install on the SSH target": "选择要安装到 SSH 目标的公钥",
+  "Select an existing public key or generate a dedicated key if you are unsure.": "选择已有公钥。如果不确定使用哪个，可以生成一把专用密钥。",
+  "Choose the remote Python command": "选择远端 Python 命令",
+  "Choose how to start Python 3 on the target. Try python3 on Linux, or python or py -3 on Windows.": "选择在目标机器上启动 Python 3 的命令。Linux 可试 python3，Windows 可试 python 或 py -3。",
+  "Could not start Python with {0}. Try another command or check that Python 3.7 or newer is installed on the target.": "无法通过 {0} 启动 Python。请换一个命令，或检查目标机器是否已安装 Python 3.7 或更新版本。",
+  "Enter an absolute directory path": "输入文件夹的绝对路径",
+  "The saved remote folder could not be opened. Browse from the SSH target's home folder to choose a replacement.": "已保存的远端文件夹无法打开。请从目标机器的主目录重新选择。",
+  "Open a folder, select the current folder, or create a subfolder": "可进入子文件夹、选择当前文件夹，或在此新建子文件夹。",
+  "Enter a name to create a folder here. Press Esc to return to the folder list.": "输入名称以在此处新建文件夹。按 Esc 返回文件夹列表。",
+  "Name and save the connection": "命名并保存连接",
+  "Enter the name to show in the saved connections list. Press Enter to save.": "输入要显示在连接列表中的名称，按回车保存。",
+  "Enter a connection name.": "请输入连接名称。",
+  "Re-enter path (offline)": "重新输入（离线）",
+});
+Object.assign(zh, { "Scanning {0}: {1}": "正在扫描{0}：{1}" });
 function translator(language) {
   return (text, ...args) => {
     const template = language.toLowerCase().startsWith("zh")

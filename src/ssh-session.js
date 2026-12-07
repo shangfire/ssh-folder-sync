@@ -2,13 +2,15 @@
 const { spawn } = require("node:child_process");
 const readline = require("node:readline");
 
+const { validTarget } = require("./ssh-config");
+
 async function createJsonSession(
   connection,
   script,
   token,
   spawnProcess = spawn,
 ) {
-  if (!/^[a-zA-Z0-9_][a-zA-Z0-9_.@-]*$/.test(connection.host))
+  if (!validTarget(connection.host))
     throw Error("Invalid SSH Host alias");
   const python = connection.pythonCommand || "python3";
   if (!["python3", "python", "py -3"].includes(python))
@@ -26,6 +28,9 @@ async function createJsonSession(
       "ServerAliveInterval=15",
       "-o",
       "ServerAliveCountMax=3",
+      ...(connection.identity ? ["-i", connection.identity] : []),
+      "-o",
+      "StrictHostKeyChecking=yes",
       "--",
       connection.host,
       `${python} -u -X utf8 -c "import sys,base64;source=compile(base64.b64decode(sys.stdin.buffer.readline()),'<sfs-session>','exec');print('__SFS_READY__',flush=True);exec(source)"`,
@@ -97,6 +102,16 @@ async function createJsonSession(
       child.kill();
       return;
     }
+    if (Object.prototype.hasOwnProperty.call(message, "progress")) {
+      pending.timer.refresh();
+      try {
+        pending.onProgress?.(message.progress);
+      } catch (error) {
+        fail(error);
+        child.kill();
+      }
+      return;
+    }
     const current = pending;
     pending = undefined;
     clearTimeout(current.timer);
@@ -125,7 +140,7 @@ async function createJsonSession(
   }
   child.stdin.write(encoded + "\n");
   return {
-    async request(payload) {
+    async request(payload, onProgress) {
       await ready;
       if (failure || closed)
         return Promise.reject(failure || Error("SSH JSON session closed"));
@@ -136,7 +151,7 @@ async function createJsonSession(
           fail(Error("SSH JSON request timed out"));
           child.kill();
         }, 120000);
-        pending = { resolve, reject, timer };
+        pending = { resolve, reject, timer, onProgress };
         child.stdin.write(JSON.stringify(payload) + "\n");
       });
     },

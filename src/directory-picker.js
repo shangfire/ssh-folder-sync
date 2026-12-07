@@ -1,17 +1,18 @@
 "use strict";
 const { remotePathApi, absoluteRemotePath } = require("./remote-path");
-function pickRemoteDirectory(vscode, session, host, initial, t) {
+function pickRemoteDirectory(vscode, session, host, initial, t, options = {}) {
   return new Promise((resolve, reject) => {
     const picker = vscode.window.createQuickPick();
     let current = initial || "~",
       listing,
       mode = "directory",
       finished = false,
-      loading = false;
+      loading = false,
+      prompting = false;
     picker.ignoreFocusOut = true;
-    picker.placeholder = t(
-      "Open a subdirectory or select the current directory",
-    );
+    const directoryTitle = (action) => options.endpoint
+      ? [options.endpoint, host, action || current].join(" · ")
+      : action || host + ":" + current;
     function finish(error, value) {
       if (finished) return;
       finished = true;
@@ -21,7 +22,10 @@ function pickRemoteDirectory(vscode, session, host, initial, t) {
     }
     function showDirectories() {
       mode = "directory";
-      picker.title = host + ":" + current;
+      picker.title = directoryTitle();
+      picker.placeholder = options.create
+        ? t("Open a folder, select the current folder, or create a subfolder")
+        : t("Open a subdirectory or select the current directory");
       picker.value = "";
       picker.items = [
         { label: "$(check) " + t("Select this directory"), action: "select" },
@@ -30,6 +34,9 @@ function pickRemoteDirectory(vscode, session, host, initial, t) {
           path: remotePathApi(current).dirname(current),
         },
         { label: "$(edit) " + t("Enter a path…"), action: "manual" },
+        ...(options.create
+          ? [{ label: "$(new-folder) " + t("Create directory here…"), action: "mkdir" }]
+          : []),
         ...(listing.drives?.length
           ? [{ label: "$(database) " + t("Choose a drive…"), action: "drives" }]
           : []),
@@ -39,19 +46,27 @@ function pickRemoteDirectory(vscode, session, host, initial, t) {
         })),
       ];
     }
-    async function load(directory) {
+    async function load(directory, name) {
       if (loading || finished) return;
       loading = true;
       picker.busy = true;
       picker.enabled = false;
       try {
-        const result = await session.request(directory);
+        const result = await session.request(directory, name);
         if (finished) return;
         listing = result;
         current = result.path;
         showDirectories();
       } catch (error) {
-        if (!finished) finish(error);
+        if (!finished && name !== undefined) {
+          picker.title = directoryTitle(t("Cannot use directory: {0}", error.message));
+        } else if (!finished && listing && options.create) {
+          showDirectories();
+          picker.title = directoryTitle(t("Cannot use directory: {0}", error.message));
+        } else if (!finished) {
+          error.directory = directory;
+          finish(error);
+        }
       } finally {
         loading = false;
         if (!finished) {
@@ -60,7 +75,9 @@ function pickRemoteDirectory(vscode, session, host, initial, t) {
         }
       }
     }
-    picker.onDidHide(() => finish());
+    picker.onDidHide(() => {
+      if (!prompting) finish();
+    });
     picker.onDidChangeValue(() => {
       if (mode === "manual")
         picker.items = [
@@ -72,16 +89,50 @@ function pickRemoteDirectory(vscode, session, host, initial, t) {
         ];
     });
     picker.onDidAccept(() => {
-      if (loading || finished) return;
+      if (loading || finished || prompting) return;
       const item = picker.selectedItems[0] || picker.activeItems[0];
       if (!item) return;
+      if (item.action === "mkdir") {
+        prompting = true;
+        picker.hide();
+        const input = vscode.window.createInputBox();
+        input.title = directoryTitle();
+        input.prompt = t("Enter a name to create a folder here. Press Esc to return to the folder list.");
+        input.ignoreFocusOut = true;
+        let name;
+        input.onDidAccept(() => {
+          const value = input.value.trim();
+          if (!value || [".", ".."].includes(value) || /[/\\:\0]/.test(value)) {
+            input.validationMessage = t("Enter a single directory name");
+            return;
+          }
+          name = value;
+          input.hide();
+        });
+        input.onDidChangeValue(() => {
+          input.validationMessage = undefined;
+        });
+        input.onDidHide(() => {
+          input.dispose();
+          // Restore the picker after VS Code finishes dismissing the input.
+          setImmediate(() => {
+            if (finished) return;
+            prompting = false;
+            showDirectories();
+            picker.show();
+            if (name !== undefined) void load(current, name);
+          });
+        });
+        input.show();
+        return;
+      }
       if (item.action === "select") {
         finish(undefined, current);
         return;
       }
       if (item.action === "manual") {
         mode = "manual";
-        picker.title = t("Absolute remote directory");
+        picker.title = directoryTitle(t("Enter an absolute directory path"));
         picker.placeholder = /^[A-Za-z]:[\\/]/.test(current)
           ? t("Example: {0}", "D:\\projects\\demo")
           : t("Example: {0}", "/home/name/project");
@@ -98,7 +149,7 @@ function pickRemoteDirectory(vscode, session, host, initial, t) {
       if (item.action === "usePath") {
         const value = picker.value.trim();
         if (!absoluteRemotePath(value)) {
-          picker.title = t("An absolute path is required");
+          picker.title = directoryTitle(t("An absolute path is required"));
           return;
         }
         void load(value);
@@ -107,7 +158,7 @@ function pickRemoteDirectory(vscode, session, host, initial, t) {
       if (item.action === "drives") {
         mode = "drives";
         picker.value = "";
-        picker.title = t("Choose a drive…");
+        picker.title = directoryTitle(t("Choose a drive…"));
         picker.items = [
           { label: "$(arrow-left) " + t("Back"), action: "back" },
           ...listing.drives.map((drive) => ({ label: drive, path: drive })),
@@ -120,7 +171,7 @@ function pickRemoteDirectory(vscode, session, host, initial, t) {
       }
       if (item.path) void load(item.path);
     });
-    picker.title = host + ":" + current;
+    picker.title = directoryTitle();
     picker.show();
     void load(current);
   });

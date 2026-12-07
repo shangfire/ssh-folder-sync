@@ -23,7 +23,7 @@ async function activate(ctx) {
   );
   output.appendLine("Core module: " + require.resolve("./core"));
 
-  const { absoluteRemotePath, remotePathApi } = require("./remote-path");
+  const { remotePathApi } = require("./remote-path");
   const t = require("./i18n").translator(vscode.env.language);
   let cfg,
     ign = [],
@@ -31,7 +31,8 @@ async function activate(ctx) {
     remote = {},
     states = {},
     busy = false,
-    operation;
+    operation,
+    afterOperation;
   function check() {
     if (operation?.token.isCancellationRequested)
       throw new vscode.CancellationError();
@@ -272,7 +273,7 @@ async function activate(ctx) {
     await persist();
     changed.fire();
   });
-  async function rpc(op, extra = {}, connection = cfg) {
+  async function rpc(op, extra = {}, connection = cfg, onProgress) {
     check();
     report("SSH: " + op + (extra.path ? " " + extra.path : ""));
     const pythonCommand =
@@ -305,12 +306,15 @@ async function activate(ctx) {
     });
     try {
       check();
-      return await session.request({
-        root: connection.remote,
-        mode: "md5",
-        op,
-        ...extra,
-      });
+      return await session.request(
+        {
+          root: connection.remote,
+          mode: "md5",
+          op,
+          ...extra,
+        },
+        onProgress,
+      );
     } catch (error) {
       if (activeSession === session) releaseSession();
       check();
@@ -345,6 +349,18 @@ async function activate(ctx) {
     }
     if (!cfg) throw Error(t("Configure a connection first"));
     report(t("Scanning local files (MD5)…"));
+    let lastScanProgress = 0;
+    const scanProgress = (side, root, remoteSide) => (relative) => {
+      check();
+      const now = Date.now();
+      if (now - lastScanProgress < 200) return;
+      lastScanProgress = now;
+      const full = remoteSide
+        ? remotePathApi(root).join(root, relative)
+        : path.join(root, relative);
+      const message = t("Scanning {0}: {1}", side, full);
+      operation?.progress.report({ message });
+    };
     const l = await scan(
       cfg.local,
       "md5",
@@ -352,10 +368,17 @@ async function activate(ctx) {
         check();
       },
       cache.local || {},
+      scanProgress(t("Local"), cfg.local, false),
     );
     check();
     report(t("Scanning SSH target (MD5)…"));
-    const r = await rpc("scan", { cache: cache.remote || {} });
+    lastScanProgress = 0;
+    const r = await rpc(
+      "scan",
+      { cache: cache.remote || {} },
+      cfg,
+      scanProgress(t("Remote"), cfg.remote, true),
+    );
     check();
     report(t("Comparing results…"));
     await fs.mkdir(path.dirname(cacheFile), { recursive: true });
@@ -481,6 +504,7 @@ async function activate(ctx) {
           return;
         }
         busy = true;
+        void vscode.commands.executeCommand("setContext", "sfs.busy", true);
         try {
           const runWithProgress = [
             "configure",
@@ -507,7 +531,7 @@ async function activate(ctx) {
             },
             async (progress, token) => {
               const cancel = new vscode.CancellationTokenSource();
-              const listener = token.onCancellationRequested(() =>
+            const listener = token.onCancellationRequested(() =>
                 cancel.cancel(),
               );
               operation = { progress, token: cancel.token, cancel };
@@ -526,229 +550,223 @@ async function activate(ctx) {
           }
           output.appendLine(e.stack || String(e));
           output.show(true);
-          vscode.window.showErrorMessage(e.message);
+          if (cfg && ["open", "refresh", "upload", "download", "diff"].includes(name) &&
+              /permission denied|authentication failed|host key verification/i.test(e.message)) {
+            const id = cfg.id;
+            const edit = t("Edit");
+            void vscode.window.showErrorMessage(e.message, edit).then((action) => {
+              if (action === edit) return vscode.commands.executeCommand("sfs.edit", id);
+            });
+          } else {
+            void vscode.window.showErrorMessage(e.message);
+          }
         } finally {
           busy = false;
           operation = undefined;
+          void vscode.commands.executeCommand("setContext", "sfs.busy", false);
+          const followUp = afterOperation;
+          afterOperation = undefined;
           if (closeRequested) {
             closeRequested = false;
             close();
+          } else if (followUp) {
+            await followUp();
           }
         }
       }),
     );
   }
 
-  async function browse(host, initial, pythonCommand) {
-    const session = await require("./browse-session").createBrowseSession(
-      { host, pythonCommand },
-      operation?.token,
-    );
-    ctx.subscriptions.push(session);
-    try {
-      return await require("./directory-picker").pickRemoteDirectory(
-        vscode,
-        session,
-        host,
-        initial,
-        t,
-      );
-    } finally {
-      session.dispose();
-      const index = ctx.subscriptions.indexOf(session);
-      if (index >= 0) ctx.subscriptions.splice(index, 1);
-    }
-  }
-  function localPathExample() {
-    return process.platform === "win32"
-      ? "C:\\Users\\name\\project"
-      : process.platform === "darwin"
-        ? "/Users/name/project"
-        : "/home/name/project";
-  }
-  function remotePathPlaceholder(knownPath) {
-    if (knownPath && /^[A-Za-z]:[\\/]/.test(knownPath))
-      return t("Example: {0}", "D:\\projects\\demo");
-    if (knownPath && knownPath.startsWith("/"))
-      return t("Example: {0}", "/home/name/project");
-    return t("Linux: /home/name/project; Windows: C:\\Users\\name\\project");
-  }
   async function chooseLocalDirectory(initial) {
-    const selection = await new Promise((resolve) => {
-      const picker = vscode.window.createQuickPick();
-      picker.title = t("Local sync directory on {0}", os.hostname());
-      picker.placeholder = t(
-        "Example: {0}; type a path or choose Browse below",
-        localPathExample(),
-      );
-      picker.ignoreFocusOut = true;
-      picker.matchOnDescription = false;
-      let accepted = false;
-      const update = () => {
-        const value = picker.value.trim();
-        picker.items = [
-          {
-            label: value || t("Enter a local directory path"),
-            description: t("Use this path for comparison and copying"),
-            path: value,
-            alwaysShow: true,
-          },
-          {
-            label: t("Browse for a folder…"),
-            description: t("Open the system folder picker"),
-            browse: true,
-            alwaysShow: true,
-          },
-        ];
-        picker.activeItems = [picker.items[0]];
-      };
-      picker.onDidChangeValue(update);
-      picker.onDidAccept(async () => {
-        if (accepted) return;
-        const item = picker.activeItems[0];
-        if (item?.browse) {
-          accepted = true;
-          resolve({ browse: true, path: picker.value.trim() });
-          picker.hide();
-          return;
-        }
-        const value = picker.value.trim();
-        try {
-          if (!path.isAbsolute(value))
-            throw Error(t("Enter an absolute path on the extension host."));
-          if (!(await fs.stat(value)).isDirectory())
-            throw Error(t("The selected path is not a directory."));
-          accepted = true;
-          resolve({ path: value });
-          picker.hide();
-        } catch (error) {
-          picker.title = t("Cannot use directory: {0}", error.message);
-        }
-      });
-      picker.onDidHide(() => {
-        if (!accepted) resolve(undefined);
-        picker.dispose();
-      });
-      picker.value = initial || "";
-      update();
-      picker.show();
-    });
-    if (!selection) return;
-    if (!selection.browse) return selection.path;
-    const folders = await vscode.window.showOpenDialog({
-      title: t("Choose the local directory to compare and sync"),
-      openLabel: t("Use this directory"),
-      canSelectFolders: true,
-      canSelectFiles: false,
-      canSelectMany: false,
-      defaultUri:
-        selection.path && path.isAbsolute(selection.path)
-          ? vscode.Uri.file(selection.path)
-          : undefined,
-    });
-    return folders?.[0].fsPath;
+    const home = os.homedir();
+    let start = home;
+    if (initial && (await fs.stat(initial).catch(() => undefined))?.isDirectory())
+      start = initial;
+    const drives = process.platform === "win32"
+      ? (await Promise.all(Array.from({ length: 26 }, async (_, index) => {
+          const root = String.fromCharCode(65 + index) + ":\\";
+          return (await fs.stat(root).catch(() => undefined))?.isDirectory() ? root : undefined;
+        }))).filter(Boolean)
+      : [];
+    const session = {
+      async request(directory, name) {
+        const target = name === undefined ? directory : path.join(directory, name);
+        if (name !== undefined) await fs.mkdir(target);
+        const resolved = await fs.realpath(target);
+        const entries = await fs.readdir(resolved, { withFileTypes: true });
+        return {
+          path: resolved,
+          directories: entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort(),
+          drives,
+        };
+      },
+    };
+    return require("./directory-picker").pickRemoteDirectory(
+      vscode, session, os.hostname(), start, t,
+      { create: true, endpoint: t("Local") },
+    );
   }
   async function configure(id) {
-    const previous = history.find((x) => x.id === id);
-    const name = await vscode.window.showInputBox({
-      prompt: t("Connection name"),
-      value: previous?.name,
-    });
-    if (!name?.trim()) return;
-    const localPath = await chooseLocalDirectory(previous?.local);
-    if (!localPath) return;
-    const folder = [vscode.Uri.file(localPath)];
-
-    const hosts = await require("./ssh-config").aliases();
-    const hostDetails = await require("./ssh-config").hostDetails(hosts);
-    const chosen = await vscode.window.showQuickPick(
+    const previous = history.find((record) => record.id === id);
+    const sshConfig = require("./ssh-config");
+    const guide = require("./ssh-guide");
+    const { pickRemoteDirectory } = require("./directory-picker");
+    const aliases = await sshConfig.aliases();
+    const hosts = previous
+      ? [previous.host, ...aliases.filter((host) => host !== previous.host)]
+      : aliases;
+    const details = await sshConfig.hostDetails(hosts);
+    const choice = await vscode.window.showQuickPick(
       [
         ...hosts.map((host) => ({
-          label: host,
+          label: "$(server) " + host,
           host,
-          description: hostDetails[host]?.hostname || host,
-          detail: t(
-            "User: {0} · Port: {1}",
-            hostDetails[host]?.user || "—",
-            hostDetails[host]?.port || "—",
-          ),
+          description: details[host]?.user
+            ? details[host].user + "@" + details[host].hostname
+            : undefined,
         })),
-        { label: t("Enter SSH Host manually…"), manual: true },
+        { label: "$(edit) " + t("Enter SSH target manually…"), manual: true },
       ],
-      { placeHolder: t("Choose a Host from ~/.ssh/config") },
-    );
-    if (!chosen) return;
-    const host = chosen.manual
-      ? await vscode.window.showInputBox({
-          prompt: t("SSH config Host alias (key or agent authentication)"),
-          value: previous?.host,
-          validateInput: (s) =>
-            /^[a-zA-Z0-9_][a-zA-Z0-9_.@-]*$/.test(s)
-              ? null
-              : t("Enter a valid SSH Host alias"),
-        })
-      : chosen.host;
-    if (!host) return;
-
-    const pythonCommand = await vscode.window.showQuickPick(
-      ["python3", "python", "py -3"],
       {
-        placeHolder: t(
-          "Python command on SSH target (Windows: python or py -3; Linux: python3)",
-        ),
+        title: t("Connect to an SSH host"),
+        matchOnDescription: true,
+        placeHolder: t("Connecting from {0}. Choose a saved Host or enter an SSH account and address.", os.hostname()),
       },
     );
-    if (!pythonCommand) return;
-    const method = await vscode.window.showQuickPick(
-      [
-        { label: t("Enter path (offline)"), manual: true },
-        { label: t("Browse remote directories (connect)"), manual: false },
-      ],
-      { placeHolder: t("How would you like to set the remote directory?") },
-    );
-    if (!method) return;
-    let manual = method.manual,
-      dir;
-    if (!manual) {
+    if (!choice) return;
+    const host = choice.manual ? await vscode.window.showInputBox({
+      title: t("Connect to an SSH host"),
+      prompt: t("Enter the username on the target machine and its IP address as user@ip."),
+      placeHolder: "user@192.168.1.102",
+      validateInput: (value) => sshConfig.directTarget(value.trim())
+        ? undefined : t("Enter an SSH target as user@ip"),
+    }) : choice.host;
+    if (!host?.trim()) return;
+    const connection = { host: host.trim(), direct: choice.manual };
+    const retry = t("Retry");
+    for (;;) {
       try {
-        dir = await browse(host, previous?.remote, pythonCommand);
+        await guide.verifyLogin(connection);
+        break;
       } catch (error) {
-        if (error instanceof vscode.CancellationError) throw error;
-        output.appendLine(error.stack || String(error));
-        const fallback = await vscode.window.showWarningMessage(
-          t("Unable to browse remote directories: {0}", error.message),
-          { modal: true },
-          t("Enter path (offline)"),
+        output.appendLine(error.message);
+        if (/host key verification failed/i.test(error.message)) {
+          await guide.confirmHost(vscode, connection, t);
+          try {
+            await guide.verifyLogin(connection);
+            break;
+          } catch (verificationError) {
+            error = verificationError;
+            output.appendLine(error.message);
+          }
+        }
+        const setup = t("Set Up SSH Key Login");
+        const needsKey = /permission denied|authentication failed/i.test(error.message);
+        const action = await vscode.window.showWarningMessage(
+          needsKey
+            ? t("SSH could not sign in without a password. Set up key login to continue. You may need the target account password once.")
+            : t("Could not connect from {0} to {1}. Check the target address and SSH service, then retry.", os.hostname(), connection.host),
+          { modal: true, detail: error.message },
+          ...(needsKey ? [setup, retry] : [retry]),
         );
-        if (!fallback) return;
-        manual = true;
+        if (!action) return;
+        if (action === setup) {
+          try {
+            const identity = await guide.setup(vscode, connection, t);
+            if (!identity) return;
+            connection.identity = identity;
+          } catch (setupError) {
+            if (setupError instanceof vscode.CancellationError) throw setupError;
+            output.appendLine(setupError.message);
+            if (await vscode.window.showErrorMessage(setupError.message, { modal: true }, retry) !== retry) return;
+          }
+        }
       }
     }
-    if (manual)
-      dir = await vscode.window.showInputBox({
-        prompt: t(
-          "Absolute remote directory (saved without connection or validation)",
-        ),
-        value: previous?.remote,
-        placeHolder: remotePathPlaceholder(previous?.remote),
-        validateInput: (s) =>
-          absoluteRemotePath(s) ? null : t("An absolute path is required"),
-      });
-    if (!dir) return;
 
+    let session;
+    while (!session) {
+      const commands = [...new Set([previous?.pythonCommand, "python3", "python", "py -3"].filter(Boolean))];
+      const python = await vscode.window.showQuickPick(
+        commands.map((command) => ({ label: "$(terminal) " + command, command })),
+        {
+          title: t("Choose the remote Python command"),
+          placeHolder: t("Choose how to start Python 3 on the target. Try python3 on Linux, or python or py -3 on Windows."),
+        },
+      );
+      if (!python) return;
+      connection.pythonCommand = python.command;
+      try {
+        const candidate = await require("./browse-session").createBrowseSession(connection, operation?.token);
+        try {
+          await candidate.request("~");
+          session = candidate;
+        } catch (error) {
+          candidate.dispose();
+          throw error;
+        }
+      } catch (error) {
+        if (error instanceof vscode.CancellationError) throw error;
+        output.appendLine(error.message);
+        if (await vscode.window.showErrorMessage(
+          t("Could not start Python with {0}. Try another command or check that Python 3.7 or newer is installed on the target.", connection.pythonCommand),
+          { modal: true, detail: error.message },
+          retry,
+        ) !== retry) return;
+      }
+    }
+    let dir;
+    const remoteHost = details[connection.host]?.hostname ||
+      sshConfig.directTarget(connection.host)?.hostname ||
+      connection.host;
+    try {
+      let start = previous?.host === connection.host ? previous.remote : "~";
+      for (;;) {
+        try {
+          dir = await pickRemoteDirectory(vscode, session, remoteHost, start, t, {
+            create: true,
+            endpoint: t("Remote"),
+          });
+          break;
+        } catch (error) {
+          if (error instanceof vscode.CancellationError) throw error;
+          const home = t("Browse remote directories via SSH");
+          if (start === "~") throw error;
+          if (await vscode.window.showWarningMessage(
+            t("The saved remote folder could not be opened. Browse from the SSH target's home folder to choose a replacement."),
+            { modal: true, detail: error.message },
+            home,
+          ) !== home) return;
+          start = "~";
+        }
+      }
+    } finally {
+      session.dispose();
+    }
+    if (!dir) return;
+    const localPath = await chooseLocalDirectory(previous?.local);
+    if (!localPath) return;
+    const name = await vscode.window.showInputBox({
+      title: t("Name and save the connection"),
+      prompt: t("Enter the name to show in the saved connections list. Press Enter to save."),
+      validateInput: (value) => value.trim() ? undefined : t("Enter a connection name."),
+      value: previous?.name || connection.host,
+    });
+    if (!name?.trim()) return;
+    check();
     const record = {
       id: previous?.id || require("node:crypto").randomUUID(),
       name: name.trim(),
-      host,
-      pythonCommand,
+      host: await sshConfig.saveTarget(connection),
+      pythonCommand: connection.pythonCommand,
       remote: dir,
-      local: folder[0].fsPath,
+      local: localPath,
       excluded: previous?.excluded || [],
       lastUsed: Date.now(),
     };
     history = history.filter((x) => x.id !== record.id).concat(record);
     await persist();
-    if (previous || manual) {
+    if (previous) {
       if (cfg?.id === record.id) {
         releaseSession();
         cfg = record;
@@ -761,7 +779,10 @@ async function activate(ctx) {
       void vscode.window.showInformationMessage(
         t("Connection saved. Open it or refresh to connect and compare."),
       );
-    } else await open(record);
+    } else {
+      afterOperation = () =>
+        vscode.commands.executeCommand("sfs.open", record.id);
+    }
   }
   command("configure", () => configure());
   command("edit", (id) => configure(id));
@@ -825,28 +846,12 @@ async function activate(ctx) {
       } else close();
     }),
   );
-  async function guideRecord(id) {
-    if (id && typeof id === "string")
-      return history.find((record) => record.id === id);
-    if (cfg) return cfg;
-    const selected = await vscode.window.showQuickPick(
-      history.map((record) => ({
-        label: record.name,
-        description: record.host,
-        record,
-      })),
-      { placeHolder: t("Choose a saved connection") },
-    );
-    return selected?.record;
-  }
   ctx.subscriptions.push(
     vscode.commands.registerCommand("sfs.connectionActions", async (id) => {
       const record = history.find((item) => item.id === id);
       if (!record) return;
       const action = await vscode.window.showQuickPick(
         [
-          { label: t("Check SSH Connection"), command: "sfs.diagnose" },
-          { label: t("Set Up SSH Key Login"), command: "sfs.setupKey" },
           { label: t("Edit"), command: "sfs.edit" },
           { label: t("Rename"), command: "sfs.rename" },
           { label: t("Delete"), command: "sfs.delete" },
@@ -859,15 +864,6 @@ async function activate(ctx) {
       if (action) await vscode.commands.executeCommand(action.command, id);
     }),
   );
-  command("diagnose", async (id) => {
-    const record = await guideRecord(id);
-    if (record)
-      await require("./ssh-guide").diagnose(vscode, record, output, t, persist);
-  });
-  command("setupKey", async (id) => {
-    const record = await guideRecord(id);
-    if (record) await require("./ssh-guide").setup(vscode, record, output, t);
-  });
   ctx.subscriptions.push(
     vscode.commands.registerCommand("sfs.status.same", (p) => {
       if (states[p])

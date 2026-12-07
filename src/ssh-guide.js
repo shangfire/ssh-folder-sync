@@ -23,8 +23,9 @@ function run(program, args, includeStderr = false) {
     );
   });
 }
+const { validTarget } = require("./ssh-config");
 function sshArgs(record, interactive = false) {
-  if (!/^[a-zA-Z0-9_][a-zA-Z0-9_.@-]*$/.test(record.host))
+  if (!validTarget(record.host))
     throw Error("Invalid SSH Host alias");
   return [
     "-T",
@@ -32,6 +33,10 @@ function sshArgs(record, interactive = false) {
     "ConnectTimeout=15",
     "-o",
     interactive ? "BatchMode=no" : "BatchMode=yes",
+    ...(record.configFile ? ["-F", record.configFile] : []),
+    ...(record.identity ? ["-i", record.identity] : []),
+    "-o",
+    "StrictHostKeyChecking=ask",
     "--",
     record.host,
   ];
@@ -94,10 +99,10 @@ function linuxScript(publicKey) {
 async function terminalTask(vscode, name, program, args) {
   const task = new vscode.Task(
     { type: "ssh-folder-sync" },
-    vscode.TaskScope.Global,
+    vscode.workspace?.workspaceFolders?.[0] || vscode.TaskScope.Global,
     name,
     "SSH Folder Sync",
-    new vscode.ProcessExecution(program, args),
+    new vscode.ProcessExecution(program, args, { cwd: os.homedir() }),
     [],
   );
   task.presentationOptions = {
@@ -167,115 +172,40 @@ async function terminalTask(vscode, name, program, args) {
     },
   );
 }
-async function diagnose(vscode, record, output, t, save) {
-  output.show(true);
-  output.appendLine(
-    t(
-      "Connection origin: {0} / {1}; target: {2}",
-      os.hostname(),
-      os.userInfo().username,
-      record.host,
-    ),
-  );
-  let stage = "SSH";
-  try {
-    output.appendLine(await run("ssh", ["-V"]));
-    const effective = await run("ssh", ["-G", "--", record.host]);
-    output.appendLine(
-      effective
-        .split(/\r?\n/)
-        .filter((line) => /^(hostname|user|port) /.test(line))
-        .join("\n"),
-    );
-    await run("ssh", [...sshArgs(record), "echo SFS_AUTH_OK"]);
-    output.appendLine(t("Non-interactive SSH authentication passed."));
-    stage = "Python";
-    const candidates = [
-      ...new Set(
-        [record.pythonCommand, "python3", "python", "py -3"].filter(Boolean),
-      ),
-    ];
-    let found;
-    for (const candidate of candidates) {
-      if (!["python3", "python", "py -3"].includes(candidate)) continue;
-      try {
-        const result = await run("ssh", [
-          ...sshArgs(record),
-          candidate +
-            " -c \"import sys; print('SFS_PYTHON_'+str(sys.version_info.major))\"",
-        ]);
-        if (result.includes("SFS_PYTHON_3")) {
-          found = candidate;
-          break;
-        }
-      } catch (error) {
-        output.appendLine(candidate + ": " + error.message);
-      }
-    }
-    if (!found)
-      throw Error(t("No usable Python 3 command was found on the target."));
-    if (found !== record.pythonCommand) {
-      const yes = await vscode.window.showInformationMessage(
-        t("Use {0} for this connection?", found),
-        t("Save"),
-      );
-      if (yes) {
-        record.pythonCommand = found;
-        await save();
-      }
-    }
-    stage = "Directory";
-    const code = `import os,base64; p=os.path.realpath(os.path.expanduser(base64.b64decode('${Buffer.from(record.remote).toString("base64")}').decode())); print('SFS_DIRECTORY_OK' if os.path.isdir(p) and os.access(p,os.R_OK|os.X_OK) else 'SFS_DIRECTORY_UNAVAILABLE')`;
-    const encoded = Buffer.from(code).toString("base64");
-    const result = await run("ssh", [
-      ...sshArgs(record),
-      found + ` -c "import base64;exec(base64.b64decode('${encoded}'))"`,
-    ]);
-    if (!result.includes("SFS_DIRECTORY_OK"))
-      throw Error(t("The target directory is missing or cannot be read."));
-    output.appendLine(
-      t(
-        "Connection checks passed. Copy permissions are checked during actual writes.",
-      ),
-    );
-    void vscode.window.showInformationMessage(
-      t(
-        "Connection checks passed. Copy permissions are checked during actual writes.",
-      ),
-    );
-  } catch (error) {
-    output.appendLine(stage + ": " + error.message);
-    void vscode.window.showErrorMessage(
-      t(
-        stage === "SSH"
-          ? classify(error.message)
-          : "Connection check failed at {0}. See SSH Folder Sync output.",
-        stage,
-      ),
-    );
-  }
+async function verifyLogin(record) {
+  await run("ssh", ["-S", "none", ...sshArgs(record), "echo SFS_AUTH_OK"]);
 }
-async function setup(vscode, record, output, t) {
-  try {
-    await run("ssh", [...sshArgs(record), "echo SFS_AUTH_OK"]);
-    const choice = await vscode.window.showInformationMessage(
-      t(
-        "Non-interactive SSH authentication already works. Existing keys will be preserved.",
-      ),
-      { modal: true },
-      t("Configure another key"),
-    );
-    if (!choice) return;
-  } catch (error) {
-    output.appendLine(error.message);
-  }
+
+async function confirmHost(vscode, record, t) {
+  const open = t("Open SSH Terminal");
+  const action = await vscode.window.showInformationMessage(
+    t("Verify the SSH host fingerprint for {0}", record.host),
+    {
+      modal: true,
+      detail: t("Compare the fingerprint shown in the terminal with a trusted fingerprint for the target. If it matches, type yes and press Enter."),
+    },
+    open,
+  );
+  if (action !== open) throw new vscode.CancellationError();
+  await terminalTask(vscode, t("Verify SSH host fingerprint"), "ssh", [
+    "-o", "PreferredAuthentications=publickey",
+    "-o", "NumberOfPasswordPrompts=0",
+    ...sshArgs(record, true),
+    "echo SFS_AUTH_OK",
+  ]);
+}
+
+async function setup(vscode, record, t) {
   const platform = await vscode.window.showQuickPick(
     ["Windows OpenSSH", "Linux / POSIX OpenSSH"],
-    { placeHolder: t("Select the SSH target operating system") },
+    {
+      title: t("Set up SSH key login"),
+      placeHolder: t("Choose the operating system of the machine you are connecting to."),
+    },
   );
   if (!platform) return;
   const directory = path.join(os.homedir(), ".ssh");
-  await fs.mkdir(directory, { recursive: true });
+  await fs.mkdir(directory, { recursive: true, mode: 0o700 });
   const entries = await fs.readdir(directory);
   const selection = await vscode.window.showQuickPick(
     [
@@ -284,7 +214,10 @@ async function setup(vscode, record, output, t) {
         .map((name) => ({ label: name, file: path.join(directory, name) })),
       { label: t("Generate a dedicated key (no passphrase)"), generate: true },
     ],
-    { placeHolder: t("Select a public key on the extension host") },
+    {
+      title: t("Choose a key to install on the SSH target"),
+      placeHolder: t("Select an existing public key or generate a dedicated key if you are unsure."),
+    },
   );
   if (!selection) return;
   let publicFile = selection.file;
@@ -342,67 +275,7 @@ async function setup(vscode, record, output, t) {
       ),
     );
   const identity = publicFile.slice(0, -4);
-  const expectedFingerprint = fingerprint.match(/SHA256:[A-Za-z0-9+/]+/);
-  const verification = await run(
-    "ssh",
-    [
-      "-v",
-      "-i",
-      identity,
-      "-o",
-      "PreferredAuthentications=publickey",
-      ...sshArgs(record),
-      "echo SFS_AUTH_OK",
-    ],
-    true,
-  );
-  if (
-    !expectedFingerprint ||
-    !verification
-      .split(/\r?\n/)
-      .some(
-        (line) =>
-          line.includes("Server accepts key:") &&
-          line.includes(expectedFingerprint[0]),
-      )
-  ) {
-    throw Error(
-      t(
-        "The selected key could not be verified. Another key may have authenticated; inspect the SSH output.",
-      ),
-    );
-  }
-  try {
-    await run("ssh", [...sshArgs(record), "echo SFS_AUTH_OK"]);
-  } catch (error) {
-    const config = path.join(directory, "config");
-    const line =
-      "\nHost " +
-      record.host +
-      '\n    IdentityFile "' +
-      identity.replaceAll("\\", "/") +
-      '"\n';
-    if (
-      await vscode.window.showWarningMessage(
-        t(
-          "Key verified. Add its IdentityFile to {0} for this Host alias?",
-          config,
-        ),
-        { modal: true },
-        t("Save"),
-      )
-    )
-      await fs.appendFile(config, line, { mode: 0o600 });
-    else return;
-    await run("ssh", [...sshArgs(record), "echo SFS_AUTH_OK"]);
-  }
-  void vscode.window.showInformationMessage(t("SSH key login verified."));
+  await verifyLogin({ ...record, identity });
+  return identity;
 }
-module.exports = {
-  diagnose,
-  setup,
-  classify,
-  windowsScript,
-  linuxScript,
-  terminalTask,
-};
+module.exports = { verifyLogin, confirmHost, setup, classify, windowsScript, linuxScript, terminalTask };
