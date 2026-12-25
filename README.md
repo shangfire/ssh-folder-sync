@@ -23,17 +23,17 @@ Visually compare and copy files between a directory on the extension host and a 
 
 Directories appear before files; names use natural sorting. The first two information rows identify both endpoints. Hover to see complete paths.
 
-| State | Color / badge | Meaning |
+| State | Icon | Meaning |
 | --- | --- | --- |
-| Identical | Green `=` | Same MD5; a directory's entire subtree matches |
-| Different | Red `!` | Content differs, or a directory contains differences |
-| Local only | Blue `L` | Exists only on the extension-host side |
-| Remote only | Orange `R` | Exists only on the SSH-target side |
-| Type conflict | Red `!` | File versus directory; resolve manually |
+| Identical | Green checkmark | Files have the same MD5, or a directory's entire subtree matches |
+| Different | Red warning triangle | Content differs, or a directory contains differences |
+| Local only | Blue arrow | Exists only on the extension-host side |
+| Remote only | Orange arrow | Exists only on the SSH-target side |
+| Type conflict | Red cross | File versus directory. Resolve manually. |
 
 Uncheck a file or folder to exclude it from copying. Unchecking a folder excludes its subtree. Exclusions persist separately for each connection. Excluded files still participate in comparison and directory status. Rechecking a child under an excluded ancestor removes that ancestor exclusion, which can include its other children again; review the displayed checkboxes before syncing.
 
-**Refresh** rescans without copying. Right-click a file present on both sides to open a text diff. The remote side is a temporary snapshot; editing that snapshot does not upload it.
+**Refresh** rescans without copying. Use the Diff icon or context menu to compare a file, including a file that exists on only one side. The remote side is a temporary snapshot.
 
 ### Copy files
 
@@ -47,6 +47,8 @@ Before copying, both sides are scanned again, reusing validated MD5 cache entrie
 
 Progress shows scan and copy stages. Cancel stops further work when possible; completed copies are not rolled back, and cancellation is not an atomic transaction. Avoid changing files from other programs during comparison/copying.
 
+When sync overwrites an existing regular file on Linux, it preserves that destination file's read, write, and execute permissions. The source can be on Windows or Linux. New files use the destination's normal creation permissions.
+
 ### History and Remote SSH workspaces
 
 The initial view lists saved connections, ordered by most recent use. Click to compare; right-click to edit, rename, or delete the configuration. Deleting history never deletes synchronized files. **Close** returns to history; closing during an operation asks to stop it first. Editing verifies SSH and lets you choose both directories online.
@@ -59,14 +61,14 @@ History is stored in `connections.json` under VS Code's extension global-storage
 
 - **Nothing to sync:** checked source files already match, or all differing items are excluded. The operation ends immediately; the notification need not be dismissed.
 - **Remote root is not a directory:** confirm the path exists and the SSH user can access it. Use the directory browser or an absolute path without shell quotes.
-- **Authentication fails:** run the BatchMode SSH command above from the same machine where the extension runs.
+- **Authentication fails:** open **Edit** to verify or set up key login again. To test from the extension host's terminal, run `ssh -o BatchMode=yes HOST` with the connection's Host alias.
 - **Slow comparison:** directory traversal includes excluded directories; MD5 reuses persistent metadata-validated hashes for unchanged files. The current implementation is serial.
 - **Missing colors:** enable file-decoration colors/badges in the editor settings.
 - **Other failures:** inspect Output → **SSH Folder Sync** for the loaded extension path and operation/error logs. Redact hostnames and paths before sharing logs publicly.
 
 ### Limitations
 
-No deletion propagation, automatic watching, merge/conflict resolution, permissions/ownership synchronization, or resume support. Symbolic links are skipped/rejected. Individual SSH operations time out after 120 seconds. Transfers encode whole files as base64 in memory; this version is intended for small to medium directory trees, not huge files or very large repositories. Windows, macOS, and Linux local hosts use the same code; only the user's Kiro/manual environment and automated core tests have been exercised, not a complete cross-platform integration matrix.
+Synchronization requires an explicit copy direction and skips or rejects symbolic links. Automatic watching, merges, resumable transfers, and synchronization of owners, groups, ACLs, and permission differences are outside its scope. SSH requests time out after 120 seconds of inactivity. Transfers encode whole files as base64 in memory and are intended for small to medium directory trees.
 
 ### Development
 
@@ -98,7 +100,7 @@ The remote directory picker uses its own temporary persistent session and keeps 
 See [COMPATIBILITY.md](COMPATIBILITY.md) for platform prerequisites and validation limits.
 
 
-History uses the native tree view. Click a connection to open and compare. Each connection offers an ellipsis menu for checks, key setup, editing, renaming and deletion; context menus remain available. Files open diffs only through the Diff icon or context menu, not by clicking the row.
+History uses the native tree view. Click a connection to open and compare. Both the ellipsis and right-click menus order actions as **Edit**, **Rename**, and **Delete**. Use the Diff icon or context menu to compare files.
 
 
 A scrollable Quick Pick lists the exact sync plan in directory-tree order, with full source paths and destination paths shown when inspecting an item. Search filters the preview only; Confirm entire plan applies to all planned items. Clicking a file row only inspects it. Escape or Cancel aborts before copying.
@@ -107,7 +109,7 @@ A scrollable Quick Pick lists the exact sync plan in directory-tree order, with 
 The connection-history toolbar only shows New (+). The duplicate New list row and built-in Collapse All action are removed; empty history explains how to create a connection. Directory row activation expands the directory; file row activation does not open a diff.
 
 
-SSH target choices show alias, effective hostname, user and port from ssh -G. Sync previews show both full paths. Directory actions toggle expansion. Native header-button hover behavior is controlled by the editor setting workbench.view.alwaysShowHeaderActions; set it to false to hide header actions until hover (affects all views).
+SSH target choices show the alias and the effective user and hostname from `ssh -G`. Sync previews show both full paths. Directory actions toggle expansion. The editor setting `workbench.view.alwaysShowHeaderActions` controls when header buttons appear across views.
 
 
 Toolbar and row actions remain hidden during extension initialization. Once all commands and views are registered, normal scene-specific actions become available. This behavior does not change global header-hover settings.
@@ -120,7 +122,7 @@ Status text badges (=, !, L, R) have been replaced by fixed-size colored SVG act
 
 Diff is also available for local-only and remote-only files. The missing side is represented by an empty temporary snapshot and marked in the tab title; viewing does not create the missing file or synchronize it. Directories and file/directory conflicts do not offer Diff.
 
-Manual remote path input includes a folder button to return to online browsing. Browsing failures preserve the draft and offer a retry from the remote home directory.
+Directory picker titles start with **Remote** or **Local**, followed by the hostname and current path. **Enter a path…** opens an absolute path in the online browser. If a saved remote folder cannot be opened in **Edit**, the wizard offers to browse from the target's home directory.
 
 
 After online connection creation, configuration finishes before a separate visible initial comparison begins. Opening compares only and never starts copying. Scan stages appear in the progress notification; conflicting actions are disabled until the operation finishes.

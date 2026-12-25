@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.19
+
+- Update the English and Chinese usage guides to match the connection wizard, directory picker, and Linux destination permission behavior.
+
 ## 0.8.18
 
 - Preserve the existing destination file's read, write, and execute permissions when replacing it on Linux.

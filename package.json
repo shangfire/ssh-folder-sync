@@ -2,7 +2,7 @@
   "name": "ssh-folder-sync",
   "displayName": "SSH Folder Sync",
   "description": "%description%",
-  "version": "0.8.18",
+  "version": "0.8.19",
   "publisher": "Sware",
   "engines": {
     "vscode": "^1.85.0"

@@ -17,7 +17,7 @@ The repository metadata in package.json is configured as follows:
 }
 ```
 
-The publisher and repository metadata are configured. Review the existing MIT license copyright attribution. An extension icon and genuine screenshots can be added later; neither is fabricated in this project.
+The publisher, repository metadata, and marketplace icon are configured.
 
 ## Validate and package
 
@@ -31,9 +31,9 @@ npm run package
 
 The package script runs `npx @vscode/vsce package --no-dependencies`, which downloads the official packager if absent and creates a VSIX. Inspect `npx @vscode/vsce ls --no-dependencies` to confirm src/*.js, src/*.py (including rpc-server.py and browse-server.py), package.nls*.json, both READMEs, SSH guides, compatibility notes, CHANGELOG, and LICENSE are included, with test/development files excluded.
 
-Install the VSIX into a clean VS Code profile and smoke-test with a disposable SSH target: both directions, equal-MD5 skip, folder exclusion, missing directory creation, text diff, cancellation, offline save, history return, and an empty sync with the notification still visible. Also check Chinese/English, local and Remote SSH environments. This repository has core automated tests; a complete clean-install/live-server release check remains necessary.
+Install the VSIX into a clean VS Code profile. With a disposable SSH target, verify that the new and edit wizards check key login and Python before folder selection. Test folder creation and Esc on both sides, then test both sync directions, equal-MD5 skipping, exclusions, text diffs, cancellation, returning to history, and an empty sync. When replacing an existing file on Linux, check that its original read, write, and execute permissions are preserved. Exercise both interface languages and both local and Remote SSH windows.
 
-The default package command writes `ssh-folder-sync-0.6.0.vsix` into the project root. If using an artifact built with an explicit --out path, substitute its actual location. On Windows PowerShell, use npm.cmd/npx.cmd if execution policy blocks npm.ps1.
+The default package command writes `ssh-folder-sync-<version>.vsix` into the project root, using the version in `package.json`. Check that the package's `extension.vsixmanifest` lists publisher `Sware`, extension ID `ssh-folder-sync`, the expected version, and `Public` in `GalleryFlags`. Upload the same VSIX used for the installation check. On Windows PowerShell, use `npm.cmd` and `npx.cmd` if execution policy blocks the PowerShell shims.
 
 ## Publish
 
@@ -65,7 +65,7 @@ The same VSIX can be published to both registries. No separate Kiro build is req
 ```powershell
 # Set OVSX_PAT privately in this terminal; do not commit or share the token.
 npx.cmd --yes ovsx create-namespace Sware
-npx.cmd --yes ovsx publish .\ssh-folder-sync-0.6.0.vsix
+npx.cmd --yes ovsx publish .\ssh-folder-sync-VERSION.vsix
 ```
 
 For the existing Sware namespace, skip creation and publish directly using an authorized account. The CLI reads `OVSX_PAT` from the environment. If the namespace belongs to another account, resolve access before publishing; do not silently change publisher identity.
