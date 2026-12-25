@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+from stat import S_ISREG
 
 request = json.load(sys.stdin)
 root = os.path.realpath(os.path.expanduser(request['root']))
@@ -94,6 +95,14 @@ elif operation == 'write':
         with os.fdopen(descriptor, 'wb') as stream:
             stream.write(base64.b64decode(request['data']))
         os.utime(temporary, (request['mtime'], request['mtime']))
+        if sys.platform.startswith('linux'):
+            try:
+                mode = os.lstat(destination).st_mode
+            except FileNotFoundError:
+                pass
+            else:
+                if S_ISREG(mode):
+                    os.chmod(temporary, mode & 0o777)
         os.replace(temporary, destination)
     finally:
         if os.path.exists(temporary):

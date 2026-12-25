@@ -865,6 +865,33 @@ test("Saving a direct SSH target verifies staged config before replacing the ori
   assert.ok(config.endsWith(original));
 });
 
+test("Overwriting a Linux remote file preserves its existing permission bits", {
+  skip: process.platform !== "linux",
+}, async (t) => {
+  const fs = require("node:fs/promises");
+  const os = require("node:os");
+  const path = require("node:path");
+  const { spawnSync } = require("node:child_process");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "sfs-mode-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const script = path.join(__dirname, "src", "remote.py");
+  const data = Buffer.from("replacement").toString("base64");
+  for (const mode of [0o600, 0o640, 0o755, 0o777]) {
+    const name = "file-" + mode.toString(8);
+    const file = path.join(root, name);
+    await fs.writeFile(file, "old");
+    await fs.chmod(file, mode);
+    const result = spawnSync("python3", [script], {
+      input: JSON.stringify({ root, op: "write", path: name, data, mtime: 1700000000 }),
+      encoding: "utf8",
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(await fs.readFile(file, "utf8"), "replacement");
+    assert.equal((await fs.stat(file)).mode & 0o777, mode);
+  }
+});
+
 test("Local scan reports paths on both hash computation and cache hits", async () => {
   const fs = require("node:fs/promises"),
     os = require("node:os"),

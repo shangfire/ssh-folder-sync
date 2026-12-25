@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.18
+
+- Preserve the existing destination file's read, write, and execute permissions when replacing it on Linux.
+
 ## 0.8.17
 
 - Distinguish local and remote folder pickers by endpoint, host, and current path.

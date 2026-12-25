@@ -482,6 +482,12 @@ async function activate(ctx) {
           try {
             await fs.writeFile(tmp, data, { flag: "wx" });
             await fs.utimes(tmp, s.mtime, s.mtime);
+            if (process.platform === "linux") {
+              const existing = await fs.lstat(dest).catch((error) => {
+                if (error.code !== "ENOENT") throw error;
+              });
+              if (existing?.isFile()) await fs.chmod(tmp, existing.mode & 0o777);
+            }
             await fs.rename(tmp, dest);
           } finally {
             await fs.rm(tmp, { force: true });
